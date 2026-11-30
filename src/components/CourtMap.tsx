@@ -24,6 +24,12 @@ import {
   hoursToLabel,
   SOURCE_COLOR,
   FIXED_COLOR,
+  CLASS_COLOR,
+  CLASS_KIDS_COLOR,
+  classColorClass,
+  RANKING_MASC_COLOR,
+  RANKING_FEM_COLOR,
+  MANUTENCAO_COLOR,
   bookingCellColorClass,
   findFixedExceptionForHour,
   isMovedFromFixedBooking,
@@ -582,6 +588,7 @@ export function CourtMap({
               if (hideOccupantDetails && !isOwn) {
                 return "bg-muted border border-border/60 text-muted-foreground";
               }
+              if (f.class_id) return `${classColorClass(f.pickleball_classes?.program)} border`;
               return `${FIXED_COLOR} border`;
             })(),
         )}
@@ -625,6 +632,29 @@ export function CourtMap({
         {cell.kind === "fixed" &&
           !cell.cancelledException &&
           !hideOccupantDetails &&
+          cell.fixed!.class_id &&
+          attendanceByScheduleId &&
+          (() => {
+            // Turma: placar da chamada (marcados / alunos).
+            const all = [cell.fixed!, ...(cell.fixedSiblings ?? [])].filter(
+              (x) => x.class_id === cell.fixed!.class_id,
+            );
+            const marked = all.filter((x) => attendanceByScheduleId[x.id]).length;
+            if (marked === 0) return null;
+            const done = marked === all.length;
+            return (
+              <span
+                title={done ? "Chamada feita" : `Chamada: ${marked} de ${all.length} marcados`}
+                className={`pointer-events-none absolute top-0.5 right-0.5 z-10 rounded px-1 text-[9px] font-bold ${done ? "bg-emerald-600 text-white" : "bg-amber-500 text-white"}`}
+              >
+                {done ? "✓" : `${marked}/${all.length}`}
+              </span>
+            );
+          })()}
+        {cell.kind === "fixed" &&
+          !cell.cancelledException &&
+          !hideOccupantDetails &&
+          !cell.fixed!.class_id &&
           attendanceByScheduleId?.[cell.fixed!.id] &&
           (() => {
             const st = attendanceByScheduleId[cell.fixed!.id]!.status;
@@ -1184,6 +1214,41 @@ export function CourtMap({
           )}
         </div>
       </div>
+      {!hideOccupantDetails && <CourtMapLegend />}
+    </div>
+  );
+}
+
+// Legenda das cores do mapa (staff/TV/professor). No portal do cliente as
+// células aparecem só como "Ocupado", então a legenda não aparece lá.
+const LEGEND_ITEMS: { label: string; cls: string }[] = [
+  { label: "Avulsa", cls: SOURCE_COLOR.avulsa },
+  { label: "Fixo", cls: FIXED_COLOR },
+  { label: "Professor", cls: SOURCE_COLOR.professor },
+  { label: "Turma Kids (tênis)", cls: CLASS_KIDS_COLOR },
+  { label: "Turma Pickleball", cls: CLASS_COLOR },
+  { label: "Ranking masc.", cls: RANKING_MASC_COLOR },
+  { label: "Ranking fem.", cls: RANKING_FEM_COLOR },
+  { label: "Manutenção", cls: MANUTENCAO_COLOR },
+  { label: "Pago online", cls: "bg-yellow-400 border-yellow-600" },
+  { label: "Pré-reserva", cls: "bg-amber-400/60 border-dashed border-amber-700" },
+];
+
+function CourtMapLegend() {
+  return (
+    <div
+      className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 px-1 text-[11px] text-muted-foreground"
+      aria-label="Legenda de cores do mapa"
+    >
+      {LEGEND_ITEMS.map((it) => (
+        <span key={it.label} className="inline-flex items-center gap-1.5 whitespace-nowrap">
+          <span
+            className={cn("inline-block h-3 w-4 rounded-sm border", it.cls)}
+            aria-hidden="true"
+          />
+          {it.label}
+        </span>
+      ))}
     </div>
   );
 }
@@ -1337,6 +1402,28 @@ function FixedLabel({
   siblings?: FixedSchedule[];
 }) {
   const rangeLabel = `${hoursToLabel(timeToHours(fixed.start_time))}–${hoursToLabel(timeToHours(fixed.end_time))}`;
+  if (fixed.class_id) {
+    // Turma de pickleball: um bloco só com o nome da turma e quantos alunos.
+    const count = siblings.length + 1;
+    return (
+      <div className="leading-tight">
+        <div
+          className={cn("font-medium whitespace-normal break-words", cancelled && "line-through opacity-70")}
+          title={[fixed, ...siblings].map((s) => s.clients?.full_name ?? "").join(", ")}
+        >
+          Turma {fixed.pickleball_classes?.name ?? ""}
+        </div>
+        {cancelled && (
+          <div className="text-[10px] font-semibold uppercase tracking-normal text-destructive">Cancelado</div>
+        )}
+        <div className="text-[10px] opacity-70 whitespace-normal break-words">
+          {span > 1 ? `${rangeLabel} • ` : ""}
+          {count} aluno{count > 1 ? "s" : ""}
+          {fixed.teachers?.name ? ` • ${fixed.teachers.name}` : ""}
+        </div>
+      </div>
+    );
+  }
   // Nome + último sobrenome (ex.: "Gabriela Souza Lima" → "Gabriela Lima"),
   // para diferenciar homônimos quando o horário é dividido.
   const shortName = (s?: FixedSchedule) => {
