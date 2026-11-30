@@ -73,3 +73,33 @@ export const effectiveClientDiscount = (
   client:
     { default_discount_percent?: number | null; category_name?: string | null } | null | undefined,
 ): number => Number(client?.default_discount_percent) || 0;
+
+// Categorias cujo lançamento no Caixa com "Creditar/Debitar da C/C" gera
+// movimento na conta corrente do cliente. Precisa bater com a lista das
+// funções payment_to_account_entry / payment_update_account_entry no banco:
+// fora dela o pagamento entra no Caixa, mas a conta corrente é ignorada em
+// silêncio — foi assim que mensalidades de escolinha pagas continuaram
+// aparecendo como inadimplência.
+export const ACCOUNT_ENTRY_CATEGORIES = [
+  "mensalista",
+  "debito avulso",
+  "saldo anterior",
+  "credito gympass",
+  "pendencia avulsa",
+  "estorno",
+  "energia (luz)",
+  "ranking masculino",
+  "ranking feminino",
+  "ranking dupla",
+  "escolinha tenis",
+  "escolinha pickleball",
+] as const;
+
+const ACCOUNT_ENTRY_CATEGORY_SET = new Set<string>(ACCOUNT_ENTRY_CATEGORIES);
+
+export const isAccountEntryCategory = (name: string | null | undefined): boolean =>
+  ACCOUNT_ENTRY_CATEGORY_SET.has(normalizeCategoryName(name));
+
+export const accountEntryIgnoredMessage = (categoryName: string | null | undefined): string =>
+  `A categoria "${categoryName ?? ""}" não movimenta a conta corrente — o Crédito/Débito em C/C foi desmarcado. ` +
+  `Se o objetivo é quitar ou cobrar um débito do cliente, use "Pendência avulsa" (ou a categoria do plano).`;

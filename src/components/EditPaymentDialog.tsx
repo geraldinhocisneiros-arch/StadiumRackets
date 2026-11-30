@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { accountEntryIgnoredMessage, isAccountEntryCategory } from "@/lib/category";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -236,6 +237,11 @@ export function EditPaymentDialog({ paymentId, open, onOpenChange, onSaved }: Ed
       .replace(/[\u0300-\u036f]/g, "")
       .toLowerCase()
       .trim();
+    if (form.accountDirection && catSelNorm !== "estorno" && !isAccountEntryCategory(catSel?.name)) {
+      setForm((f) => ({ ...f, accountDirection: "" }));
+      toast.error(accountEntryIgnoredMessage(catSel?.name) + " Confira e salve de novo.", { duration: 12000 });
+      return;
+    }
     if (catSelNorm === "mensalista" && form.accountDirection === "credito" && !form.method) {
       toast.error("Mensalista com Crédito exige uma forma de pagamento.");
       return;
@@ -337,16 +343,7 @@ export function EditPaymentDialog({ paymentId, open, onOpenChange, onSaved }: Ed
   const autoCCDirection: "credito" | "debito" = "credito";
   const eligible =
     !!form.clientId &&
-    (catNorm === "mensalista" ||
-      catNorm === "debito avulso" ||
-      catNorm === "saldo anterior" ||
-      catNorm === "credito gympass" ||
-      catNorm === "pendencia avulsa" ||
-      catNorm === "energia (luz)" ||
-      catNorm === "ranking masculino" ||
-      catNorm === "ranking feminino" ||
-      catNorm === "ranking dupla" ||
-      isEstorno);
+    (isAccountEntryCategory(catNorm) || isEstorno);
   const isCommissionable = catNorm === "mensalista";
   const isMensalistaDebito = catNorm === "mensalista" && form.accountDirection === "debito";
   const isMensalistaCredito = catNorm === "mensalista" && form.accountDirection === "credito";
@@ -509,6 +506,11 @@ export function EditPaymentDialog({ paymentId, open, onOpenChange, onSaved }: Ed
                         startTime: norm === "estorno" ? "" : form.startTime,
                         endTime: norm === "estorno" ? "" : form.endTime,
                       });
+                    } else if (form.accountDirection && !isAccountEntryCategory(c?.name)) {
+                      // Categoria nova não movimenta C/C: desmarca em vez de
+                      // deixar o Crédito/Débito escondido e ignorado no banco.
+                      update({ categoryId: newCatId, accountDirection: "" });
+                      toast.warning(accountEntryIgnoredMessage(c?.name), { duration: 10000 });
                     } else {
                       update({ categoryId: newCatId });
                     }
@@ -827,9 +829,9 @@ export function EditPaymentDialog({ paymentId, open, onOpenChange, onSaved }: Ed
                 </div>
                 {!eligible && !isAvulsoCategoryName(catNorm) && (
                   <p className="text-xs text-muted-foreground">
-                    Crédito/Débito em conta corrente disponível apenas para categorias{" "}
-                    <strong>Mensalista</strong>, <strong>Débito avulso</strong> ou{" "}
-                    <strong>Saldo anterior</strong>.
+                    Esta categoria não movimenta a conta corrente. Para quitar ou cobrar débito do
+                    cliente use <strong>Pendência avulsa</strong>, <strong>Mensalista</strong>,{" "}
+                    <strong>Escolinha</strong> ou <strong>Débito avulso</strong>.
                   </p>
                 )}
                 {isAvulsoCategoryName(catNorm) && (
