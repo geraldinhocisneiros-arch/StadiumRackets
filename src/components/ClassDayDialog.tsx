@@ -34,6 +34,27 @@ import { supabase } from "@/integrations/supabase/client";
 import { courtShort, fmtDateBR, type FixedSchedule } from "@/lib/court-map";
 import { cn } from "@/lib/utils";
 
+// Nome do aluno leva ao cadastro do cliente.
+function ClientNameLink({
+  clientId,
+  children,
+}: {
+  clientId?: string | null;
+  children: React.ReactNode;
+}) {
+  if (!clientId) return <>{children}</>;
+  return (
+    <Link
+      to="/clientes/$clientId"
+      params={{ clientId }}
+      className="hover:underline underline-offset-2"
+      title="Abrir cadastro do cliente"
+    >
+      {children}
+    </Link>
+  );
+}
+
 export interface ClassDayData {
   fixed: FixedSchedule;
   siblings: FixedSchedule[];
@@ -404,7 +425,11 @@ export function ClassDayDialog({
                     className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-2"
                   >
                     <div className="min-w-0">
-                      <div className="text-sm truncate">{s.clients?.full_name ?? "Aluno"}</div>
+                      <div className="text-sm truncate">
+                        <ClientNameLink clientId={s.client_id}>
+                          {s.clients?.full_name ?? "Aluno"}
+                        </ClientNameLink>
+                      </div>
                       {CANCEL_NOTE[status[s.id]!] && (
                         <div className={cn("text-xs", CANCEL_NOTE[status[s.id]!]!.cls)}>
                           {CANCEL_NOTE[status[s.id]!]!.text}
@@ -472,7 +497,7 @@ export function ClassDayDialog({
                     {makeups.map((m) => (
                       <li key={m.id} className="flex items-center justify-between text-sm">
                         <span>
-                          {m.full_name}{" "}
+                          <ClientNameLink clientId={m.client_id}>{m.full_name}</ClientNameLink>{" "}
                           <span className="text-xs text-emerald-700 dark:text-emerald-400">
                             · veio repor
                           </span>
@@ -525,7 +550,7 @@ export function ClassDayDialog({
                       {dropIns.map((d) => (
                         <li key={d.id} className="flex items-center justify-between text-sm">
                           <span>
-                            {d.full_name}{" "}
+                            <ClientNameLink clientId={d.client_id}>{d.full_name}</ClientNameLink>{" "}
                             <span className="text-xs text-sky-700 dark:text-sky-400">
                               · avulso {fmtBRL(d.amount)}
                             </span>
