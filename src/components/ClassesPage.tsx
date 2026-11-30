@@ -1378,7 +1378,7 @@ interface FeeRow {
   full_name: string;
   amount: number;
   classes: string;
-  status: "gerar" | "ja_gerada" | "ja_lancada" | "sem_valor" | "avulso";
+  status: "gerar" | "ja_gerada" | "ja_lancada" | "sem_valor" | "avulso" | "sem_turma";
   /** Valor editável na prévia (vem do cadastro e o digitado volta pra ele). */
   from_category: boolean;
 }
@@ -1393,6 +1393,12 @@ const FEE_STATUS: Record<FeeRow["status"], { label: string; cls: string }> = {
   },
   ja_gerada: { label: "Já gerada", cls: "bg-muted text-muted-foreground" },
   ja_lancada: { label: "Já lançada à mão", cls: "bg-muted text-muted-foreground" },
+  // Na categoria Escolinha, mas sem matrícula em turma: sem frequência não há
+  // como saber o valor (1x/2x), então não gera — matricular na turma.
+  sem_turma: {
+    label: "Sem turma — matricular",
+    cls: "bg-red-100 text-red-900 dark:bg-red-900/40 dark:text-red-100",
+  },
   sem_valor: {
     label: "Sem valor (R$ 0)",
     cls: "bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100",
@@ -1488,6 +1494,7 @@ function FeesDialog({
     (r) => (r.status === "gerar" || r.status === "sem_valor") && effectiveAmount(r) <= 0,
   ).length;
   const avulsoCount = (rows ?? []).filter((r) => r.status === "avulso").length;
+  const semTurmaCount = (rows ?? []).filter((r) => r.status === "sem_turma").length;
 
   const generate = async () => {
     if (toGenerate.length === 0) return;
@@ -1631,6 +1638,11 @@ function FeesDialog({
             {stillWithoutValue > 0 && (
               <span className="ml-2 text-amber-700 dark:text-amber-300">
                 · {stillWithoutValue} sem valor (não serão gerados)
+              </span>
+            )}
+            {semTurmaCount > 0 && (
+              <span className="ml-2 text-red-700 dark:text-red-300">
+                · {semTurmaCount} sem turma (matricular para cobrar)
               </span>
             )}
             {avulsoCount > 0 && (
