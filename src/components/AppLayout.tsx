@@ -45,7 +45,6 @@ import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { NotificationsBell } from "@/components/NotificationsBell";
 import { NotificationAckModal } from "@/components/NotificationAckModal";
-import { CourtTidyReminderDialog } from "@/components/CourtTidyReminderDialog";
 import { OpenDebtReminderDialog } from "@/components/OpenDebtReminderDialog";
 import { NotificationsProvider } from "@/hooks/useNotifications";
 
@@ -848,7 +847,6 @@ export function AppLayout({ children }: { children: ReactNode }) {
             ...(location.pathname === "/caixa" ? ["professor_late_cancel"] : []),
           ]}
         />
-        <CourtTidyReminderDialog enabled={isFrontDeskStaff} />
         <OpenDebtReminderDialog enabled={isFrontDeskStaff && canSeeDebt} />
       </div>
     </NotificationsProvider>
