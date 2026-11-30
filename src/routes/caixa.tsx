@@ -34,7 +34,7 @@ import { format, startOfMonth, endOfMonth, addDays } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { cn } from "@/lib/utils";
 import { logAction } from "@/lib/audit";
-import { isSaldoAnterior, isStockCategory, isAvulsoCategoryName } from "@/lib/category";
+import { accountEntryIgnoredMessage, isAccountEntryCategory, isSaldoAnterior, isStockCategory, isAvulsoCategoryName } from "@/lib/category";
 import { Check, ChevronsUpDown } from "lucide-react";
 import { ClientDialog } from "@/routes/clientes";
 import { useUrlState } from "@/hooks/useUrlState";
@@ -858,6 +858,11 @@ function CaixaPage() {
     }
     const submitCat = categories.find((c) => c.id === form.categoryId);
     const submitCatNorm = normalizeCategoryName(submitCat?.name);
+    if (form.accountDirection && submitCatNorm !== "estorno" && !isAccountEntryCategory(submitCat?.name)) {
+      setForm((f) => ({ ...f, accountDirection: "" }));
+      toast.error(accountEntryIgnoredMessage(submitCat?.name) + " Confira e salve de novo.", { duration: 12000 });
+      return;
+    }
     if (submitCatNorm === "estorno") {
       setForm((f) => ({ ...f, amount: "", method: "", court: "", startTime: "", endTime: "", received: true, accountDirection: "credito", isNewPlanSale: false }));
     }
@@ -1273,6 +1278,11 @@ function CaixaPage() {
     const scrollYBeforeSave = window.scrollY;
     const editCat = categories.find((c) => c.id === editForm.categoryId);
     const editCatNorm = normalizeCategoryName(editCat?.name);
+    if (editForm.accountDirection && editCatNorm !== "estorno" && !isAccountEntryCategory(editCat?.name)) {
+      setEditForm((f) => ({ ...f, accountDirection: "" }));
+      toast.error(accountEntryIgnoredMessage(editCat?.name) + " Confira e salve de novo.", { duration: 12000 });
+      return;
+    }
     if (editCatNorm === "estorno") {
       setEditForm((f) => ({ ...f, amount: "", method: "", court: "", startTime: "", endTime: "", received: true, accountDirection: "credito", isNewPlanSale: false }));
     }
@@ -1811,6 +1821,13 @@ function CaixaPage() {
               }
               if (!stillCommissionable) patch.isNewPlanSale = false;
               if (norm === "credito gympass") patch.accountDirection = "credito";
+              // Categoria nova não movimenta C/C: desmarca o Crédito/Débito
+              // que tinha ficado marcado (com o checkbox apagado, a
+              // recepção não via e o banco ignorava em silêncio).
+              if (f.accountDirection && !isAccountEntryCategory(cat?.name)) {
+                patch.accountDirection = "";
+                toast.warning(accountEntryIgnoredMessage(cat?.name), { duration: 10000 });
+              }
               if (norm !== "credito gympass") patch.passthroughAmount = "";
               if (norm === "credito gympass") {
                 patch.method = "";
@@ -2155,7 +2172,7 @@ function CaixaPage() {
           const hasClient = isCreate ? f.clientIds.length > 0 : !!f.clientId && f.clientId !== NEW_CLIENT_VALUE;
           const eligible =
             hasClient &&
-            (catNorm === "mensalista" || catNorm === "debito avulso" || catNorm === "saldo anterior" || catNorm === "credito gympass" || catNorm === "pendencia avulsa" || catNorm === "energia (luz)" || isRankingCategoryName(catNorm) || isEstornoAccount);
+            (isAccountEntryCategory(cat?.name) || isEstornoAccount);
           return (
             <div className="space-y-2">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -2248,7 +2265,7 @@ function CaixaPage() {
               )}
               {!eligible && !isAvulsoCat && (
                 <p className="text-xs text-muted-foreground">
-                  Crédito/Débito em conta corrente disponível apenas para categorias <strong>Mensalista</strong>, <strong>Débito avulso</strong> ou <strong>Saldo anterior</strong>.
+                  Esta categoria não movimenta a conta corrente. Para quitar ou cobrar débito do cliente use <strong>Pendência avulsa</strong>, <strong>Mensalista</strong>, <strong>Escolinha</strong> ou <strong>Débito avulso</strong>.
                 </p>
               )}
             </div>
