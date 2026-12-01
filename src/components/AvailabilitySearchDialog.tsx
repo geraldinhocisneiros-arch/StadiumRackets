@@ -42,6 +42,8 @@ import {
   type FixedSchedule,
 } from "@/lib/court-map";
 import { isFullHourOnline } from "@/lib/operating-hours";
+import { SportFilterToggle } from "@/components/SportFilterToggle";
+import { courtMatchesSport, sportSuffix, type SportFilter } from "@/lib/sport-filter";
 
 interface HourAvailability {
   hour: number;
@@ -65,17 +67,6 @@ type RowResult =
   | { query: DateQuery; mode: "day"; dayRows: HourAvailability[]; fromHour?: number };
 
 const MAX_QUERIES = 5;
-
-type SportFilter = "all" | "tennis" | "pickleball";
-
-const SPORT_OPTIONS: { value: SportFilter; label: string }[] = [
-  { value: "all", label: "Ambos" },
-  { value: "tennis", label: "Tênis" },
-  { value: "pickleball", label: "Pickleball" },
-];
-
-const courtMatchesSport = (c: number, sport: SportFilter): boolean =>
-  sport === "all" ? true : sport === "tennis" ? isTennisCourt(c) : isPickleballCourt(c);
 
 // Aplica os mesmos critérios de sempre (janela oficial de funcionamento e,
 // se for hoje, só a partir da hora atual quando futureOnly) sobre a tabela
@@ -371,28 +362,7 @@ export function AvailabilitySearchDialog({
         </DialogHeader>
 
         <div className="space-y-4">
-          <div className="space-y-1">
-            <Label className="text-xs">Esporte</Label>
-            <div
-              role="radiogroup"
-              aria-label="Esporte"
-              className="inline-flex rounded-md border p-0.5 gap-0.5"
-            >
-              {SPORT_OPTIONS.map((opt) => (
-                <Button
-                  key={opt.value}
-                  type="button"
-                  role="radio"
-                  aria-checked={sport === opt.value}
-                  size="sm"
-                  variant={sport === opt.value ? "default" : "ghost"}
-                  onClick={() => setSport(opt.value)}
-                >
-                  {opt.label}
-                </Button>
-              ))}
-            </div>
-          </div>
+          <SportFilterToggle value={sport} onChange={setSport} />
 
           <div className="space-y-2">
             {queries.map((q, idx) => (

@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { normalizeCategoryName, isAvulsoCategoryName } from "@/lib/category";
 import { usePortalAccounts } from "@/hooks/usePortalClientId";
@@ -42,6 +42,8 @@ import {
   Loader2,
 } from "lucide-react";
 import { CourtMap } from "@/components/CourtMap";
+import { SportFilterToggle } from "@/components/SportFilterToggle";
+import { courtsForSport, type SportFilter } from "@/lib/sport-filter";
 import { RequestReservationDialog } from "@/components/RequestReservationDialog";
 import { RequestBookingTimeChangeButton } from "@/components/RequestBookingTimeChangeButton";
 import {
@@ -77,7 +79,11 @@ const CATEGORY_TIMEOUT_MS = 20_000;
 const MAP_TIMEOUT_MS = 40_000;
 const MONTH_TIMEOUT_MS = 40_000;
 
-const withTimeout = async <T,>(promise: PromiseLike<T>, ms: number, message: string): Promise<T> => {
+const withTimeout = async <T,>(
+  promise: PromiseLike<T>,
+  ms: number,
+  message: string,
+): Promise<T> => {
   let timeoutId: number | undefined;
   try {
     return await Promise.race([
@@ -120,6 +126,9 @@ function PortalReservar() {
     hour: 5,
   });
   const [date, setDate] = useState<string>(dateISO(new Date()));
+  // Cliente de pickleball não precisa ver a quadra de saibro (e vice-versa).
+  const [sport, setSport] = useState<SportFilter>("all");
+  const visibleCourts = useMemo(() => courtsForSport(sport), [sport]);
   const [categoryId, setCategoryId] = useState<string | null>(null);
   // Preço promocional no mapa: só o cliente cadastrado como AVULSO (ou
   // ainda sem categoria) vê. Mensalista e demais categorias veem
@@ -172,7 +181,7 @@ function PortalReservar() {
   const [mapError, setMapError] = useState<string | null>(null);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [fixed, setFixed] = useState<FixedSchedule[]>([]);
-  
+
   const [cancelId, setCancelId] = useState<string | null>(null);
   const [cancelFixed, setCancelFixed] = useState<{ scheduleId: string; date: string } | null>(null);
   const { forInterval: waitlistLookup } = useWaitlistCounts(date);
@@ -260,14 +269,17 @@ function PortalReservar() {
       const weekday = weekdayOfISO(date);
       const [bRes, sRes, eRes, pRes] = await withTimeout(
         Promise.all([
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (supabase as any).rpc("portal_map_bookings", { _date: date }),
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (supabase as any).rpc("portal_map_schedules", { _weekday: weekday, _date: date }),
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (supabase as any).rpc("portal_map_schedule_exceptions", { _date: date, _weekday: weekday }),
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (supabase as any).rpc("portal_map_price_bands", { _weekday: weekday }),
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          (supabase as any).rpc("portal_map_bookings", { _date: date }),
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          (supabase as any).rpc("portal_map_schedules", { _weekday: weekday, _date: date }),
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          (supabase as any).rpc("portal_map_schedule_exceptions", {
+            _date: date,
+            _weekday: weekday,
+          }),
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          (supabase as any).rpc("portal_map_price_bands", { _weekday: weekday }),
         ]),
         MAP_TIMEOUT_MS,
         "Tempo esgotado ao carregar o mapa de quadras.",
@@ -280,13 +292,16 @@ function PortalReservar() {
       if (firstError) throw firstError;
       setPriceBands((pRes.data ?? []) as unknown as PriceBand[]);
       const scheds = ((sRes.data as FixedSchedule[] | null) ?? []) as FixedSchedule[];
-      const exceptions = ((eRes.data as unknown as {
-        id: string;
-        client_schedule_id: string;
-        reason: string | null;
-        start_time: string | null;
-        end_time: string | null;
-      }[] | null) ?? []);
+      const exceptions =
+        (eRes.data as unknown as
+          | {
+              id: string;
+              client_schedule_id: string;
+              reason: string | null;
+              start_time: string | null;
+              end_time: string | null;
+            }[]
+          | null) ?? [];
       const excBy = new Map<string, typeof exceptions>();
       for (const e of exceptions) {
         const arr = excBy.get(e.client_schedule_id) ?? [];
@@ -302,7 +317,8 @@ function PortalReservar() {
           reason: e.reason,
         })),
       }));
-      const rawBookings = ((bRes.data as unknown as (Booking & { category_name?: string | null })[] | null) ?? []);
+      const rawBookings =
+        (bRes.data as unknown as (Booking & { category_name?: string | null })[] | null) ?? [];
       setBookings(rawBookings.map((b) => ({ ...b, category_name: b.category_name ?? null })));
       setFixed(merged);
       setMapStatus("success");
@@ -328,7 +344,6 @@ function PortalReservar() {
 
   // Lista de espera do próprio usuário agora vem de useWaitlistCounts (`mine`).
 
-
   const cancelBooking = async () => {
     if (!cancelId) return;
     const { error } = await (supabase as any).rpc("portal_cancel_booking", {
@@ -353,7 +368,9 @@ function PortalReservar() {
         Promise.all([
           supabase
             .from("court_bookings")
-            .select("id, court, booking_date, start_time, end_time, guest_name, guest_type, cancelled_at, client_id, hold_expires_at")
+            .select(
+              "id, court, booking_date, start_time, end_time, guest_name, guest_type, cancelled_at, client_id, hold_expires_at",
+            )
             .eq("client_id", activeClientId)
             .is("cancelled_at", null)
             .gte("booking_date", weekStart)
@@ -368,7 +385,9 @@ function PortalReservar() {
             .from("client_schedule_exceptions")
             .select("client_schedule_id, exception_date, range_end, start_time, end_time")
             .lte("exception_date", addDaysISO(weekStart, 6))
-            .or(`range_end.gte.${weekStart},and(range_end.is.null,exception_date.gte.${weekStart})`),
+            .or(
+              `range_end.gte.${weekStart},and(range_end.is.null,exception_date.gte.${weekStart})`,
+            ),
         ]),
         MONTH_TIMEOUT_MS,
         "Tempo esgotado ao carregar suas reservas.",
@@ -377,7 +396,7 @@ function PortalReservar() {
       if (sRes.error) throw sRes.error;
       if (eRes.error) throw eRes.error;
       const items: WeekItem[] = [];
-      for (const b of ((bRes.data ?? []) as unknown as WeekItem[])) {
+      for (const b of (bRes.data ?? []) as unknown as WeekItem[]) {
         items.push({ ...b, key: `b-${b.id}`, kind: "booking", id: b.id });
       }
       type ExRow = {
@@ -387,7 +406,7 @@ function PortalReservar() {
         start_time: string | null;
         end_time: string | null;
       };
-      const excRows = ((eRes.data ?? []) as ExRow[]);
+      const excRows = (eRes.data ?? []) as ExRow[];
       const isFullDayCancelledOn = (schedId: string, iso: string) =>
         excRows.some(
           (e) =>
@@ -397,8 +416,16 @@ function PortalReservar() {
             e.exception_date <= iso &&
             (e.range_end ?? e.exception_date) >= iso,
         );
-      type Sched = { id: string; court: number; weekday: number; start_time: string; end_time: string; valid_from: string | null; valid_until: string | null };
-      const scheds = ((sRes.data ?? []) as Sched[]);
+      type Sched = {
+        id: string;
+        court: number;
+        weekday: number;
+        start_time: string;
+        end_time: string;
+        valid_from: string | null;
+        valid_until: string | null;
+      };
+      const scheds = (sRes.data ?? []) as Sched[];
       for (let i = 0; i < 7; i++) {
         const d = addDaysISO(weekStart, i);
         const wd = weekdayOfISO(d);
@@ -445,7 +472,12 @@ function PortalReservar() {
       .channel(`portal-my-bookings-${activeClientId}`)
       .on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "court_bookings", filter: `client_id=eq.${activeClientId}` },
+        {
+          event: "*",
+          schema: "public",
+          table: "court_bookings",
+          filter: `client_id=eq.${activeClientId}`,
+        },
         () => {
           loadMonth();
           load();
@@ -476,7 +508,6 @@ function PortalReservar() {
     setWeekStart(addDaysISO(weekStart, delta * 7));
   };
 
-
   if (accountsLoading) {
     return (
       <div className="py-8 flex items-center justify-center text-muted-foreground text-sm">
@@ -490,29 +521,44 @@ function PortalReservar() {
       <div className="py-8 flex flex-col items-center justify-center gap-3 text-center text-sm">
         {accounts.length > 0 ? (
           <>
-            <div className="font-medium">Não foi possível identificar o cadastro vinculado a esta conta.</div>
-            <Button variant="outline" onClick={() => window.location.reload()}>Tentar novamente</Button>
+            <div className="font-medium">
+              Não foi possível identificar o cadastro vinculado a esta conta.
+            </div>
+            <Button variant="outline" onClick={() => window.location.reload()}>
+              Tentar novamente
+            </Button>
           </>
         ) : (
-          <div className="text-muted-foreground">Nenhuma conta de cliente vinculada ao seu usuário.</div>
+          <div className="text-muted-foreground">
+            Nenhuma conta de cliente vinculada ao seu usuário.
+          </div>
         )}
       </div>
     );
   }
 
   return (
-
     <div className="space-y-4">
       <div className="grid grid-cols-1 lg:grid-cols-[220px_1fr] gap-3">
         <Card className="order-1 lg:order-none">
           <CardHeader className="pb-2">
             <CardTitle className="text-base">Minhas reservas</CardTitle>
             <div className="flex items-center gap-1 pt-1">
-              <Button variant="outline" size="icon" className="h-7 w-7" onClick={() => shiftWeek(-1)}>
+              <Button
+                variant="outline"
+                size="icon"
+                className="h-7 w-7"
+                onClick={() => shiftWeek(-1)}
+              >
                 <ChevronLeft className="h-3.5 w-3.5" />
               </Button>
               <div className="flex-1 text-center text-xs font-medium">{weekLabel}</div>
-              <Button variant="outline" size="icon" className="h-7 w-7" onClick={() => shiftWeek(1)}>
+              <Button
+                variant="outline"
+                size="icon"
+                className="h-7 w-7"
+                onClick={() => shiftWeek(1)}
+              >
                 <ChevronRight className="h-3.5 w-3.5" />
               </Button>
             </div>
@@ -533,14 +579,15 @@ function PortalReservar() {
                 const wd = weekdayOfISO(b.booking_date);
                 const [, mm, dd] = b.booking_date.split("-");
                 return (
-                  <div
-                    key={b.key}
-                    className="rounded-md border p-2 text-xs space-y-0.5"
-                  >
+                  <div key={b.key} className="rounded-md border p-2 text-xs space-y-0.5">
                     <div className="font-medium capitalize flex items-center gap-1">
-                      <span>{weekdayShort[wd]}, {dd}/{mm}</span>
+                      <span>
+                        {weekdayShort[wd]}, {dd}/{mm}
+                      </span>
                       {b.kind === "fixed" && (
-                        <span className="text-[10px] px-1 rounded bg-primary/10 text-primary">fixa</span>
+                        <span className="text-[10px] px-1 rounded bg-primary/10 text-primary">
+                          fixa
+                        </span>
                       )}
                     </div>
                     {b.kind === "booking" && b.hold_expires_at && (
@@ -605,8 +652,8 @@ function PortalReservar() {
             {categoryError && !categoryLoading && (
               <div className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive flex items-center justify-between gap-2 flex-wrap">
                 <span>
-                  Não foi possível confirmar sua categoria de cliente. Enquanto isso, a
-                  reserva fica bloqueada.
+                  Não foi possível confirmar sua categoria de cliente. Enquanto isso, a reserva fica
+                  bloqueada.
                 </span>
                 <Button
                   type="button"
@@ -624,17 +671,12 @@ function PortalReservar() {
               {categoryLoading ? (
                 <>Carregando dados da sua conta...</>
               ) : categoryError ? (
-                <>
-                  Assim que sua categoria for confirmada, as instruções de
-                  reserva aparecem aqui.
-                </>
+                <>Assim que sua categoria for confirmada, as instruções de reserva aparecem aqui.</>
               ) : (
                 <>
-                  Clique em um horário <strong>Disponível</strong> para
-                  solicitar a reserva pelo WhatsApp oficial da Stadium
-                  Rackets. A reserva só é confirmada após a secretaria
-                  responder. Horário ocupado? Use o botão{" "}
-                  <strong>Lista de espera</strong> acima.
+                  Clique em um horário <strong>Disponível</strong> para solicitar a reserva pelo
+                  WhatsApp oficial da Stadium Rackets. A reserva só é confirmada após a secretaria
+                  responder. Horário ocupado? Use o botão <strong>Lista de espera</strong> acima.
                 </>
               )}
             </div>
@@ -660,6 +702,8 @@ function PortalReservar() {
               </div>
             </div>
 
+            <SportFilterToggle value={sport} onChange={setSport} label={null} />
+
             {loading || mapStatus === "loading" ? (
               <div className="py-8 flex items-center justify-center text-muted-foreground">
                 <Loader2 className="h-5 w-5 animate-spin mr-2" /> Carregando...
@@ -671,72 +715,83 @@ function PortalReservar() {
                   {mapError && <div className="text-sm text-muted-foreground mt-1">{mapError}</div>}
                 </div>
                 <div className="flex gap-2">
-                  <Button variant="outline" onClick={() => load()}>Tentar novamente</Button>
-                  <Button variant="ghost" onClick={() => window.location.assign("/portal/perfil")}>Voltar ao Perfil</Button>
+                  <Button variant="outline" onClick={() => load()}>
+                    Tentar novamente
+                  </Button>
+                  <Button variant="ghost" onClick={() => window.location.assign("/portal/perfil")}>
+                    Voltar ao Perfil
+                  </Button>
                 </div>
               </div>
             ) : (
               <div>
-              <CourtMap
-                bookings={bookings}
-                fixedSchedules={fixed}
-                highlightAvailability
-                enforceOnlineHours
-                hideOccupantDetails
-                ownClientId={activeClientId}
-                priceBands={priceBands}
-                priceCategoryId={categoryId}
-                date={date}
-                includePromo={
-                  !!activeClientId && !categoryLoading && !categoryError && (isAvulso || categoryId == null)
-                }
-                onlinePromoCategoryId={avulsoCategoryId}
-                stickyHeader={false}
-                waitlistLookup={waitlistLookup}
-                onCellClick={(court, hour, cell) => {
-                  if (
-                    cell.kind === "booking" &&
-                    cell.booking &&
-                    !cell.booking.cancelled_at &&
-                    cell.booking.client_id === activeClientId
-                  ) {
-                    setCancelId(cell.booking.id);
-                    return;
+                <CourtMap
+                  courts={visibleCourts}
+                  bookings={bookings}
+                  fixedSchedules={fixed}
+                  highlightAvailability
+                  enforceOnlineHours
+                  hideOccupantDetails
+                  ownClientId={activeClientId}
+                  priceBands={priceBands}
+                  priceCategoryId={categoryId}
+                  date={date}
+                  includePromo={
+                    !!activeClientId &&
+                    !categoryLoading &&
+                    !categoryError &&
+                    (isAvulso || categoryId == null)
                   }
-                  const isAvailable =
-                    cell.kind === "empty" ||
-                    (cell.kind === "fixed" && !!cell.cancelledException) ||
-                    (cell.kind === "booking" && !!cell.booking?.cancelled_at);
-                  if (!isAvailable) {
-                    // Célula ocupada — clicar não abre mais a lista de espera
-                    // (fluxo antigo). Use o botão "Lista de espera" acima.
-                    toast.info('Horário ocupado. Use o botão "Lista de espera" para entrar na fila.');
-                    return;
-                  }
-                  if (categoryLoading) {
-                    toast.info("Carregando dados da sua conta, aguarde um instante e tente de novo.");
-                    return;
-                  }
-                  if (categoryError) {
-                    // Consulta de categoria falhou (timeout/erro).
-                    logPortalBookingFailure({
-                      clientId: activeClientId,
-                      bookingDate: date,
-                      court,
-                      startHour: hour,
-                      stage: "categoria",
-                      message: "Não foi possível confirmar a categoria do cliente.",
-                    });
-                    toast.error(
-                      "Não foi possível confirmar sua categoria de cliente. Toque em \"Tentar novamente\" acima e refaça a reserva.",
-                    );
-                    return;
-                  }
-                  // Reserva pelo portal: solicitação via WhatsApp / pagamento online.
-                  setWaDialog({ open: true, court, hour });
-                }}
-              />
-
+                  onlinePromoCategoryId={avulsoCategoryId}
+                  stickyHeader={false}
+                  waitlistLookup={waitlistLookup}
+                  onCellClick={(court, hour, cell) => {
+                    if (
+                      cell.kind === "booking" &&
+                      cell.booking &&
+                      !cell.booking.cancelled_at &&
+                      cell.booking.client_id === activeClientId
+                    ) {
+                      setCancelId(cell.booking.id);
+                      return;
+                    }
+                    const isAvailable =
+                      cell.kind === "empty" ||
+                      (cell.kind === "fixed" && !!cell.cancelledException) ||
+                      (cell.kind === "booking" && !!cell.booking?.cancelled_at);
+                    if (!isAvailable) {
+                      // Célula ocupada — clicar não abre mais a lista de espera
+                      // (fluxo antigo). Use o botão "Lista de espera" acima.
+                      toast.info(
+                        'Horário ocupado. Use o botão "Lista de espera" para entrar na fila.',
+                      );
+                      return;
+                    }
+                    if (categoryLoading) {
+                      toast.info(
+                        "Carregando dados da sua conta, aguarde um instante e tente de novo.",
+                      );
+                      return;
+                    }
+                    if (categoryError) {
+                      // Consulta de categoria falhou (timeout/erro).
+                      logPortalBookingFailure({
+                        clientId: activeClientId,
+                        bookingDate: date,
+                        court,
+                        startHour: hour,
+                        stage: "categoria",
+                        message: "Não foi possível confirmar a categoria do cliente.",
+                      });
+                      toast.error(
+                        'Não foi possível confirmar sua categoria de cliente. Toque em "Tentar novamente" acima e refaça a reserva.',
+                      );
+                      return;
+                    }
+                    // Reserva pelo portal: solicitação via WhatsApp / pagamento online.
+                    setWaDialog({ open: true, court, hour });
+                  }}
+                />
               </div>
             )}
           </CardContent>
@@ -760,7 +815,8 @@ function PortalReservar() {
             <DialogTitle>Cancelar reserva?</DialogTitle>
           </DialogHeader>
           <div className="text-sm text-muted-foreground">
-            Esta ação libera a quadra para outros clientes. Na quadra de tênis, cancelamentos com menos de 24h de antecedência são cobrados.
+            Esta ação libera a quadra para outros clientes. Na quadra de tênis, cancelamentos com
+            menos de 24h de antecedência são cobrados.
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setCancelId(null)}>
