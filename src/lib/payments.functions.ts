@@ -6,6 +6,19 @@ import { getServerSecret } from "@/lib/server-env";
 import { normalizeCategoryName, isAvulsoCategoryName } from "@/lib/category";
 import { courtLabel } from "@/lib/court-map";
 
+/**
+ * Diz se o pagamento online está ligado (chaves do Mercado Pago cadastradas
+ * no servidor). O portal só mostra o botão "Pagar com Pix ou cartão" quando
+ * isso é true — sem as chaves, o cliente veria um botão que só dá erro.
+ */
+export const getOnlinePaymentEnabled = createServerFn({ method: "GET" }).handler(async () => {
+  const [token, secret] = await Promise.all([
+    getServerSecret("MERCADOPAGO_ACCESS_TOKEN"),
+    getServerSecret("MERCADOPAGO_WEBHOOK_SECRET"),
+  ]);
+  return { enabled: Boolean(token && secret) };
+});
+
 interface CreatePreferenceInput {
   bookingId: string;
   clientId: string;
@@ -49,14 +62,17 @@ export const createCourtBookingPaymentPreference = createServerFn({ method: "POS
 
     const { data: booking } = await supabaseAdmin
       .from("court_bookings")
-      .select("id, court, booking_date, start_time, end_time, client_id, cancelled_at, hold_expires_at")
+      .select(
+        "id, court, booking_date, start_time, end_time, client_id, cancelled_at, hold_expires_at",
+      )
       .eq("id", data.bookingId)
       .maybeSingle();
     if (!booking) throw new Error("Pré-reserva não encontrada.");
     if (booking.client_id !== portalUser.client_id) {
       throw new Error("Esta pré-reserva não pertence a este cliente.");
     }
-    if (booking.cancelled_at) throw new Error("Esta pré-reserva expirou. Escolha o horário novamente.");
+    if (booking.cancelled_at)
+      throw new Error("Esta pré-reserva expirou. Escolha o horário novamente.");
     if (!booking.hold_expires_at || new Date(booking.hold_expires_at).getTime() <= Date.now()) {
       throw new Error("Esta pré-reserva expirou. Escolha o horário novamente.");
     }
@@ -116,7 +132,8 @@ export const createCourtBookingPaymentPreference = createServerFn({ method: "POS
     if (opErr || !onlinePayment) throw new Error(opErr?.message ?? "Falha ao registrar pagamento.");
 
     const request = getRequest();
-    const origin = request?.headers.get("origin") ?? new URL(request?.url ?? "http://localhost").origin;
+    const origin =
+      request?.headers.get("origin") ?? new URL(request?.url ?? "http://localhost").origin;
     const startLabel = String(booking.start_time).slice(0, 5);
     const endLabel = String(booking.end_time).slice(0, 5);
     const dateLabel = `${booking.booking_date.slice(8, 10)}/${booking.booking_date.slice(5, 7)}`;
@@ -165,7 +182,9 @@ export const createCourtBookingPaymentPreference = createServerFn({ method: "POS
 
     if (!mpRes.ok) {
       const errBody = await mpRes.text().catch(() => "");
-      throw new Error(`Mercado Pago recusou a criação do pagamento (${mpRes.status}): ${errBody.slice(0, 300)}`);
+      throw new Error(
+        `Mercado Pago recusou a criação do pagamento (${mpRes.status}): ${errBody.slice(0, 300)}`,
+      );
     }
     const pref = (await mpRes.json()) as { id: string; init_point: string };
 
