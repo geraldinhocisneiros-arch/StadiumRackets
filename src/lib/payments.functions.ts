@@ -4,6 +4,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { calcOnlinePrice, type PriceBand } from "@/lib/pricing";
 import { getServerSecret } from "@/lib/server-env";
 import { normalizeCategoryName, isAvulsoCategoryName } from "@/lib/category";
+import { courtLabel } from "@/lib/court-map";
 
 interface CreatePreferenceInput {
   bookingId: string;
@@ -118,6 +119,12 @@ export const createCourtBookingPaymentPreference = createServerFn({ method: "POS
     const origin = request?.headers.get("origin") ?? new URL(request?.url ?? "http://localhost").origin;
     const startLabel = String(booking.start_time).slice(0, 5);
     const endLabel = String(booking.end_time).slice(0, 5);
+    const dateLabel = `${booking.booking_date.slice(8, 10)}/${booking.booking_date.slice(5, 7)}`;
+    // O link de pagamento vale só 15 min. A pré-reserva segura o horário por
+    // poucos minutos; sem prazo no checkout o cliente podia pagar horas
+    // depois, com o horário já ocupado por outro (cai em approved_conflict
+    // e vira estorno manual).
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
 
     const mpRes = await fetch("https://api.mercadopago.com/checkout/preferences", {
       method: "POST",
@@ -130,7 +137,7 @@ export const createCourtBookingPaymentPreference = createServerFn({ method: "POS
       body: JSON.stringify({
         items: [
           {
-            title: `Quadra ${booking.court} — ${booking.booking_date} ${startLabel}-${endLabel}`,
+            title: `${courtLabel(booking.court)} — ${dateLabel} ${startLabel}-${endLabel}`,
             quantity: 1,
             unit_price: amount,
             currency_id: "BRL",
@@ -148,6 +155,11 @@ export const createCourtBookingPaymentPreference = createServerFn({ method: "POS
           pending: `${origin}/portal/reservar?payment=pending`,
         },
         auto_return: "approved",
+        statement_descriptor: "STADIUM RACKETS",
+        expires: true,
+        expiration_date_to: expiresAt,
+        // Prazo do Pix (QR code) — sem isso o Pix fica válido por horas.
+        date_of_expiration: expiresAt,
       }),
     });
 
