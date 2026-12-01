@@ -3814,6 +3814,20 @@ export type Database = {
         Args: { _avulso: boolean; _client_id: string }
         Returns: undefined
       }
+      client_class_history: {
+        Args: { _client_id: string; _from: string; _to: string }
+        Returns: {
+          amount: number | null
+          class_date: string
+          class_id: string
+          class_name: string
+          end_time: string
+          kind: string
+          program: string
+          start_time: string
+          status: string | null
+        }[]
+      }
       pickleball_makeup_balance: {
         Args: { _client_ids: string[]; _program?: string }
         Returns: {

@@ -61,6 +61,7 @@ import { buildWhatsAppUrl, logWhatsAppSent, openWhatsApp } from "@/lib/whatsapp"
 import { ClientPortalAccess } from "@/components/ClientPortalAccess";
 import { ClientSchedulesCard } from "@/components/ClientSchedulesCard";
 import { ClientAttendanceCard } from "@/components/ClientAttendanceCard";
+import { ClientClassHistoryCard } from "@/components/ClientClassHistoryCard";
 import { ClientRentalHistoryCard } from "@/components/ClientRentalHistoryCard";
 import { ClientAvatar } from "@/components/ClientAvatar";
 import { MonthEndProjectionButton } from "@/components/MonthEndProjectionButton";
@@ -839,6 +840,8 @@ function ClientDetailPage() {
         categoryId={client.category_id}
         canManage={canManage}
       />
+
+      <ClientClassHistoryCard clientId={client.id} hideWhenEmpty />
 
       <ClientAttendanceCard clientId={client.id} />
 
