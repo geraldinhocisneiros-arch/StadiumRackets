@@ -63,6 +63,9 @@ import {
   confirmUserEmail,
   sweepSignupBlockers,
   purgeSignupBlockers,
+  assignProfessorRole,
+  removeProfessorRole,
+  type ProfessorLinkTarget,
 } from "@/lib/users.functions";
 import {
   listPendingSignups,
@@ -534,8 +537,7 @@ function SignupBlockersSweepButton() {
                     <strong>{report.portalLinks.length}</strong> vínculo(s) de portal
                   </p>
                   <p>
-                    <strong>{report.pendingSignups.length}</strong> pendência(s) de
-                    professor
+                    <strong>{report.pendingSignups.length}</strong> pendência(s) de professor
                   </p>
                   <p>
                     <strong>{report.pendingClientSignups.length}</strong> pendência(s) de cliente
@@ -559,6 +561,76 @@ function SignupBlockersSweepButton() {
   );
 }
 
+type CreatableRole =
+  "admin" | "recepcionista" | "diretoria" | "limpeza" | "visualizador" | "professor";
+
+const NEW_TEACHER = "__novo__";
+
+/**
+ * Escolhe a qual cadastro de professor o login será ligado — um que ainda
+ * não tem login, ou um novo. Professor sem esse vínculo não funciona (o
+ * sistema não saberia quais alunos/horários são dele).
+ */
+function TeacherLinkPicker({
+  value,
+  onChange,
+  newName,
+  onNewNameChange,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  newName: string;
+  onNewNameChange: (v: string) => void;
+}) {
+  const [teachers, setTeachers] = useState<{ id: string; name: string }[] | null>(null);
+
+  useEffect(() => {
+    supabase
+      .from("teachers")
+      .select("id, name")
+      .is("user_id", null)
+      .eq("active", true)
+      .eq("is_demo", false)
+      .order("name")
+      .then(({ data }) => setTeachers(data ?? []));
+  }, []);
+
+  return (
+    <div className="space-y-2 rounded-md border p-3">
+      <Label>Qual professor é este login?</Label>
+      <Select value={value} onValueChange={onChange}>
+        <SelectTrigger>
+          <SelectValue placeholder={teachers ? "Selecione o professor" : "Carregando…"} />
+        </SelectTrigger>
+        <SelectContent>
+          {(teachers ?? []).map((t) => (
+            <SelectItem key={t.id} value={t.id}>
+              {t.name}
+            </SelectItem>
+          ))}
+          <SelectItem value={NEW_TEACHER}>+ Novo professor (ainda não cadastrado)</SelectItem>
+        </SelectContent>
+      </Select>
+      <p className="text-xs text-muted-foreground">
+        A lista mostra só professores cadastrados que ainda não têm login. Se o professor já está na
+        lista, escolha ele — criar outro duplica o cadastro e separa os alunos.
+      </p>
+      {value === NEW_TEACHER && (
+        <div className="space-y-1">
+          <Label htmlFor="tn">Nome do professor</Label>
+          <Input id="tn" value={newName} onChange={(e) => onNewNameChange(e.target.value)} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function teacherTarget(choice: string, newName: string): ProfessorLinkTarget | null {
+  if (!choice) return null;
+  if (choice === NEW_TEACHER) return newName.trim() ? { newTeacherName: newName.trim() } : null;
+  return { teacherId: choice };
+}
+
 function CreateUserDialog({
   open,
   onClose,
@@ -571,9 +643,9 @@ function CreateUserDialog({
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [role, setRole] = useState<
-    "admin" | "recepcionista" | "diretoria" | "limpeza" | "visualizador"
-  >("recepcionista");
+  const [role, setRole] = useState<CreatableRole>("recepcionista");
+  const [teacherChoice, setTeacherChoice] = useState("");
+  const [newTeacherName, setNewTeacherName] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   // Sempre abre em branco, mesmo depois de fechar sem salvar.
@@ -583,15 +655,26 @@ function CreateUserDialog({
     setEmail("");
     setPassword("");
     setRole("recepcionista");
+    setTeacherChoice("");
+    setNewTeacherName("");
   }, [open]);
 
   const createStaffUserFn = useServerFn(createStaffUser);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    let target: ProfessorLinkTarget = {};
+    if (role === "professor") {
+      const t = teacherTarget(teacherChoice, newTeacherName || name);
+      if (!t) {
+        toast.error("Escolha qual professor é este login.");
+        return;
+      }
+      target = t;
+    }
     setSubmitting(true);
     try {
-      await createStaffUserFn({ data: { fullName: name, email, password, role } });
+      await createStaffUserFn({ data: { fullName: name, email, password, role, ...target } });
       toast.success("Usuário criado!");
       onCreated();
       onClose();
@@ -606,7 +689,7 @@ function CreateUserDialog({
     <DialogContent>
       <DialogHeader>
         <DialogTitle>Novo usuário</DialogTitle>
-        <DialogDescription>Crie acesso para um recepcionista ou administrador.</DialogDescription>
+        <DialogDescription>Crie acesso para a equipe ou para um professor.</DialogDescription>
       </DialogHeader>
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="space-y-2">
@@ -636,12 +719,7 @@ function CreateUserDialog({
         </div>
         <div className="space-y-2">
           <Label>Papel</Label>
-          <Select
-            value={role}
-            onValueChange={(v) =>
-              setRole(v as "admin" | "recepcionista" | "diretoria" | "limpeza" | "visualizador")
-            }
-          >
+          <Select value={role} onValueChange={(v) => setRole(v as CreatableRole)}>
             <SelectTrigger>
               <SelectValue />
             </SelectTrigger>
@@ -649,17 +727,112 @@ function CreateUserDialog({
               <SelectItem value="recepcionista">Recepcionista</SelectItem>
               <SelectItem value="diretoria">Diretoria</SelectItem>
               <SelectItem value="admin">Administrador</SelectItem>
+              <SelectItem value="professor">Professor</SelectItem>
               <SelectItem value="limpeza">Limpeza</SelectItem>
               <SelectItem value="visualizador">Visualizador (só vê o mapa)</SelectItem>
             </SelectContent>
           </Select>
         </div>
+        {role === "professor" && (
+          <TeacherLinkPicker
+            value={teacherChoice}
+            onChange={setTeacherChoice}
+            newName={newTeacherName || name}
+            onNewNameChange={setNewTeacherName}
+          />
+        )}
         <Button type="submit" className="w-full" disabled={submitting}>
           {submitting && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
           Criar usuário
         </Button>
       </form>
     </DialogContent>
+  );
+}
+
+/** Botão "Professor" na linha do usuário: liga (pergunta qual professor) ou desliga. */
+function ProfessorRoleButton({ user, onChanged }: { user: UserRow; onChanged: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [choice, setChoice] = useState("");
+  const [newName, setNewName] = useState(user.full_name ?? "");
+  const [saving, setSaving] = useState(false);
+  const assignFn = useServerFn(assignProfessorRole);
+  const removeFn = useServerFn(removeProfessorRole);
+  const confirm = useConfirm();
+  const isProf = user.roles.includes("professor");
+
+  const handleClick = async () => {
+    if (!isProf) {
+      setChoice("");
+      setOpen(true);
+      return;
+    }
+    const ok = await confirm(
+      `Tirar o papel de professor de ${user.full_name ?? user.email}?\n\nO login deixa de ser ligado ao cadastro "${user.teacherName ?? "professor"}". O cadastro do professor, com alunos e histórico, continua no sistema.`,
+    );
+    if (!ok) return;
+    try {
+      await removeFn({ data: { userId: user.id } });
+      toast.success("Papel de professor removido.");
+      onChanged();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha ao remover papel.");
+    }
+  };
+
+  const handleSave = async () => {
+    const t = teacherTarget(choice, newName);
+    if (!t) {
+      toast.error("Escolha qual professor é este login.");
+      return;
+    }
+    setSaving(true);
+    try {
+      await assignFn({ data: { userId: user.id, ...t } });
+      toast.success("Agora é professor. Peça para sair e entrar de novo no sistema.");
+      setOpen(false);
+      onChanged();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha ao atribuir papel.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <>
+      <Button size="sm" variant={isProf ? "default" : "outline"} onClick={handleClick}>
+        Professor
+      </Button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Tornar professor</DialogTitle>
+            <DialogDescription>
+              {user.full_name ?? user.email} vai entrar como professor. Escolha a qual cadastro de
+              professor este login pertence.
+            </DialogDescription>
+          </DialogHeader>
+          {open && (
+            <TeacherLinkPicker
+              value={choice}
+              onChange={setChoice}
+              newName={newName}
+              onNewNameChange={setNewName}
+            />
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setOpen(false)}>
+              Cancelar
+            </Button>
+            <Button onClick={handleSave} disabled={saving}>
+              {saving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+              Salvar
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 
@@ -713,6 +886,7 @@ function RoleControl({ user, onChanged }: { user: UserRow; onChanged: () => void
       >
         Diretoria
       </Button>
+      <ProfessorRoleButton user={user} onChanged={onChanged} />
       <Button
         size="sm"
         variant={user.roles.includes("limpeza") ? "default" : "outline"}
@@ -955,14 +1129,12 @@ function LinkAccountControl({ user, onChanged }: { user: UserRow; onChanged: () 
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>
-            Vincular a cliente existente
-          </DialogTitle>
+          <DialogTitle>Vincular a cliente existente</DialogTitle>
           <DialogDescription>
             <>
               O login de <strong>{user.full_name || user.email}</strong> não está ligado a nenhum
-              cadastro. Escolha o cliente correto: o login passa a acessar o portal do cliente
-              como ele (e o cadastro é reativado, se estiver inativo).
+              cadastro. Escolha o cliente correto: o login passa a acessar o portal do cliente como
+              ele (e o cadastro é reativado, se estiver inativo).
             </>
           </DialogDescription>
         </DialogHeader>
@@ -1266,9 +1438,7 @@ function PendingSignupsCard({ onApproved }: { onApproved: () => void }) {
                 <div>
                   <div className="font-medium text-sm flex items-center gap-2">
                     {row.full_name || "—"}
-                    <Badge variant="outline">
-                      Professor
-                    </Badge>
+                    <Badge variant="outline">Professor</Badge>
                   </div>
                   <div className="text-xs text-muted-foreground">
                     {row.email}
