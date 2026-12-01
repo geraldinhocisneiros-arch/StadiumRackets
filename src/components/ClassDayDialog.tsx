@@ -38,11 +38,14 @@ import { cn } from "@/lib/utils";
 function ClientNameLink({
   clientId,
   children,
+  plain,
 }: {
   clientId?: string | null;
   children: React.ReactNode;
+  /** Professor não abre a ficha do cliente — só o nome. */
+  plain?: boolean;
 }) {
-  if (!clientId) return <>{children}</>;
+  if (!clientId || plain) return <>{children}</>;
   return (
     <Link
       to="/clientes/$clientId"
@@ -113,10 +116,17 @@ export function ClassDayDialog({
   date,
   onOpenChange,
   onChanged,
+  asTeacher = false,
 }: {
   data: ClassDayData | null;
   date: string;
   onOpenChange: (v: boolean) => void;
+  /**
+   * Professor fazendo a chamada da própria turma (mapa do professor):
+   * Veio/Faltou/Cancelou e reposição. Abono e aluno avulso ficam com a
+   * recepção — o banco também bloqueia (_can_take_class_roll).
+   */
+  asTeacher?: boolean;
   /** Recarrega o mapa (selo da chamada na célula). */
   onChanged?: () => void;
 }) {
@@ -253,7 +263,9 @@ export function ClassDayDialog({
     if (error) return toast.error(error.message);
     if (next === "cancelled" && saved === "cancelled_late_charged")
       toast.warning(
-        `${s.clients?.full_name ?? "Aluno"} cancelou com menos de 12h: sem reposição. Use “Abonar” se quiser dar a reposição.`,
+        `${s.clients?.full_name ?? "Aluno"} cancelou com menos de 12h: sem reposição. ${
+          asTeacher ? "Se for o caso de abonar, avise a recepção." : "Use “Abonar” se quiser dar a reposição."
+        }`,
       );
     await load();
     onChanged?.();
@@ -308,7 +320,7 @@ export function ClassDayDialog({
 
   // Clientes para avulso (só na kids): carregados uma vez ao abrir.
   useEffect(() => {
-    if (!data || !isKids) return;
+    if (!data || !isKids || asTeacher) return;
     fetchAll<ClientOption & { kids_avulso: boolean; active: boolean }>(
       "clients",
       "id, full_name, kids_avulso, active",
@@ -316,7 +328,7 @@ export function ClassDayDialog({
     )
       .then((rows) => setDropInOptions(rows))
       .catch((e) => toast.error(String(e?.message ?? e)));
-  }, [data, isKids]);
+  }, [data, isKids, asTeacher]);
 
   // Marcar como avulso: padrão ligado para quem não é aluno de turma kids.
   useEffect(() => {
@@ -426,14 +438,14 @@ export function ClassDayDialog({
                   >
                     <div className="min-w-0">
                       <div className="text-sm truncate">
-                        <ClientNameLink clientId={s.client_id}>
+                        <ClientNameLink plain={asTeacher} clientId={s.client_id}>
                           {s.clients?.full_name ?? "Aluno"}
                         </ClientNameLink>
                       </div>
                       {CANCEL_NOTE[status[s.id]!] && (
                         <div className={cn("text-xs", CANCEL_NOTE[status[s.id]!]!.cls)}>
                           {CANCEL_NOTE[status[s.id]!]!.text}
-                          {status[s.id] === "cancelled_late_charged" && (
+                          {!asTeacher && status[s.id] === "cancelled_late_charged" && (
                             <button
                               type="button"
                               disabled={busy != null}
@@ -443,7 +455,7 @@ export function ClassDayDialog({
                               Abonar
                             </button>
                           )}
-                          {status[s.id] === "cancelled_late_waived" && (
+                          {!asTeacher && status[s.id] === "cancelled_late_waived" && (
                             <button
                               type="button"
                               disabled={busy != null}
@@ -497,7 +509,7 @@ export function ClassDayDialog({
                     {makeups.map((m) => (
                       <li key={m.id} className="flex items-center justify-between text-sm">
                         <span>
-                          <ClientNameLink clientId={m.client_id}>{m.full_name}</ClientNameLink>{" "}
+                          <ClientNameLink plain={asTeacher} clientId={m.client_id}>{m.full_name}</ClientNameLink>{" "}
                           <span className="text-xs text-emerald-700 dark:text-emerald-400">
                             · veio repor
                           </span>
@@ -542,7 +554,7 @@ export function ClassDayDialog({
                 )}
               </div>
 
-              {isKids && (
+              {isKids && !asTeacher && (
                 <div className="rounded-md border p-3 space-y-2">
                   <div className="text-sm font-medium">Aluno avulso nesta aula</div>
                   {dropIns.length > 0 && (
@@ -550,7 +562,7 @@ export function ClassDayDialog({
                       {dropIns.map((d) => (
                         <li key={d.id} className="flex items-center justify-between text-sm">
                           <span>
-                            <ClientNameLink clientId={d.client_id}>{d.full_name}</ClientNameLink>{" "}
+                            <ClientNameLink plain={asTeacher} clientId={d.client_id}>{d.full_name}</ClientNameLink>{" "}
                             <span className="text-xs text-sky-700 dark:text-sky-400">
                               · avulso {fmtBRL(d.amount)}
                             </span>
@@ -614,6 +626,7 @@ export function ClassDayDialog({
                 turma com vaga). Com menos de 12h não ganha, a menos que seja abonado. Marque o
                 cancelamento na hora em que o aluno avisar — o prazo é contado pelo horário da
                 marcação. Clique de novo para desmarcar. Turma não lança aula no caixa.
+                {asTeacher && " Abono de cancelamento e aluno avulso: com a recepção."}
               </p>
             </div>
 
@@ -621,11 +634,13 @@ export function ClassDayDialog({
               <Button variant="ghost" onClick={() => onOpenChange(false)}>
                 Fechar
               </Button>
-              <Button asChild variant="outline">
-                <Link to={isKids ? "/escolinha-kids" : "/turmas"}>
-                  {isKids ? "Abrir Escolinha Kids" : "Abrir Turmas"}
-                </Link>
-              </Button>
+              {!asTeacher && (
+                <Button asChild variant="outline">
+                  <Link to={isKids ? "/escolinha-kids" : "/turmas"}>
+                    {isKids ? "Abrir Escolinha Kids" : "Abrir Turmas"}
+                  </Link>
+                </Button>
+              )}
             </DialogFooter>
           </>
         )}
