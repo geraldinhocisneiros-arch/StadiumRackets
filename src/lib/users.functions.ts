@@ -67,9 +67,7 @@ export const linkAccountToClient = createServerFn({ method: "POST" })
       .eq("user_id", context.userId);
     const set = new Set((roles ?? []).map((r: { role: string }) => r.role));
     if (!set.has("admin") && !set.has("diretoria")) {
-      throw new Error(
-        "Apenas administradores ou diretoria podem vincular uma conta a um cliente",
-      );
+      throw new Error("Apenas administradores ou diretoria podem vincular uma conta a um cliente");
     }
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -379,8 +377,162 @@ const CREATABLE_STAFF_ROLES = [
   "diretoria",
   "limpeza",
   "visualizador",
+  "professor",
 ] as const;
 type CreatableStaffRole = (typeof CREATABLE_STAFF_ROLES)[number];
+
+type SupabaseAdmin = (typeof import("@/integrations/supabase/client.server"))["supabaseAdmin"];
+
+/** Para qual cadastro de professor o login vai: um existente ou um novo. */
+export interface ProfessorLinkTarget {
+  teacherId?: string;
+  newTeacherName?: string;
+}
+
+function validateProfessorTarget(t: ProfessorLinkTarget) {
+  if (!t.teacherId && !t.newTeacherName?.trim()) {
+    throw new Error("Escolha o cadastro de professor ou informe o nome do novo professor");
+  }
+}
+
+/**
+ * Professor só funciona ligado a um registro de `teachers` (é por ele que o
+ * sistema sabe quais alunos/horários são do professor). Por isso o papel
+ * "professor" nunca é dado sozinho: esta função liga o login ao cadastro
+ * escolhido (ou cria um novo) e só então grava o papel. Também tira o papel
+ * "visualizador", que fica redundante — professor já vê o mapa.
+ * Devolve o id do professor criado (se criou) para permitir desfazer.
+ */
+async function linkUserAsProfessor(
+  supabaseAdmin: SupabaseAdmin,
+  userId: string,
+  target: ProfessorLinkTarget,
+): Promise<{ createdTeacherId: string | null }> {
+  const { data: already } = await supabaseAdmin
+    .from("teachers")
+    .select("id, name")
+    .eq("user_id", userId)
+    .maybeSingle();
+
+  let createdTeacherId: string | null = null;
+  if (target.teacherId) {
+    if (already && already.id !== target.teacherId) {
+      throw new Error(`Esse login já está ligado ao professor "${already.name}".`);
+    }
+    const { data: teacher, error } = await supabaseAdmin
+      .from("teachers")
+      .select("id, name, user_id")
+      .eq("id", target.teacherId)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!teacher) throw new Error("Cadastro de professor não encontrado");
+    if (teacher.user_id && teacher.user_id !== userId) {
+      throw new Error(`O professor "${teacher.name}" já tem outro login ligado a ele.`);
+    }
+    if (!teacher.user_id) {
+      const { error: linkErr } = await supabaseAdmin
+        .from("teachers")
+        .update({ user_id: userId })
+        .eq("id", teacher.id)
+        .is("user_id", null);
+      if (linkErr) throw new Error(linkErr.message);
+    }
+  } else {
+    if (already) throw new Error(`Esse login já está ligado ao professor "${already.name}".`);
+    const name = target.newTeacherName!.trim();
+    const { data: created, error } = await supabaseAdmin
+      .from("teachers")
+      .insert({ name, user_id: userId })
+      .select("id")
+      .single();
+    if (error) {
+      if (error.code === "23505") {
+        throw new Error(
+          `Já existe um professor chamado "${name}". Escolha ele na lista em vez de criar outro.`,
+        );
+      }
+      throw new Error(error.message);
+    }
+    createdTeacherId = created.id;
+  }
+
+  const { error: roleErr } = await supabaseAdmin
+    .from("user_roles")
+    .upsert({ user_id: userId, role: "professor" } as never, {
+      onConflict: "user_id,role",
+      ignoreDuplicates: true,
+    });
+  if (roleErr) {
+    // desfaz o vínculo para não deixar o professor ligado sem o papel
+    if (createdTeacherId) {
+      await supabaseAdmin.from("teachers").delete().eq("id", createdTeacherId);
+    } else if (target.teacherId) {
+      await supabaseAdmin
+        .from("teachers")
+        .update({ user_id: null })
+        .eq("id", target.teacherId)
+        .eq("user_id", userId);
+    }
+    throw new Error(roleErr.message);
+  }
+  await supabaseAdmin
+    .from("user_roles")
+    .delete()
+    .eq("user_id", userId)
+    .eq("role", "visualizador" as never);
+
+  return { createdTeacherId };
+}
+
+/** Dá o papel de professor a um login que já existe (tela Usuários). */
+export const assignProfessorRole = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { userId: string } & ProfessorLinkTarget) => {
+    if (!input?.userId) throw new Error("userId obrigatório");
+    validateProfessorTarget(input);
+    return input;
+  })
+  .handler(async ({ data, context }) => {
+    const { data: isAdmin, error: roleCheckErr } = await context.supabase.rpc("has_role", {
+      _user_id: context.userId,
+      _role: "admin",
+    });
+    if (roleCheckErr || !isAdmin) throw new Error("Apenas administradores podem mudar papéis");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    await linkUserAsProfessor(supabaseAdmin, data.userId, data);
+    return { ok: true };
+  });
+
+/**
+ * Tira o papel de professor e desliga o login do cadastro de professor.
+ * O cadastro (com alunos e histórico) é mantido — só fica sem login.
+ */
+export const removeProfessorRole = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { userId: string }) => {
+    if (!input?.userId) throw new Error("userId obrigatório");
+    return input;
+  })
+  .handler(async ({ data, context }) => {
+    const { data: isAdmin, error: roleCheckErr } = await context.supabase.rpc("has_role", {
+      _user_id: context.userId,
+      _role: "admin",
+    });
+    if (roleCheckErr || !isAdmin) throw new Error("Apenas administradores podem mudar papéis");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { error: roleErr } = await supabaseAdmin
+      .from("user_roles")
+      .delete()
+      .eq("user_id", data.userId)
+      .eq("role", "professor" as never);
+    if (roleErr) throw new Error(roleErr.message);
+    const { error: unlinkErr } = await supabaseAdmin
+      .from("teachers")
+      .update({ user_id: null })
+      .eq("user_id", data.userId);
+    if (unlinkErr) throw new Error(unlinkErr.message);
+    return { ok: true };
+  });
 
 // Cria login de staff via Admin API (supabaseAdmin.auth.admin.createUser),
 // em vez do supabase.auth.signUp() client-side usado antes: aquele exigia
@@ -392,15 +544,30 @@ type CreatableStaffRole = (typeof CREATABLE_STAFF_ROLES)[number];
 // nenhum e sem afetar a sessão de quem está criando.
 export const createStaffUser = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { fullName: string; email: string; password: string; role: string }) => {
-    if (!input?.fullName?.trim()) throw new Error("Nome obrigatório");
-    if (!input?.email?.includes("@")) throw new Error("Email inválido");
-    if (!input?.password || input.password.length < 6)
-      throw new Error("A senha deve ter ao menos 6 caracteres");
-    if (!CREATABLE_STAFF_ROLES.includes(input?.role as CreatableStaffRole))
-      throw new Error("Papel inválido");
-    return input as { fullName: string; email: string; password: string; role: CreatableStaffRole };
-  })
+  .inputValidator(
+    (
+      input: {
+        fullName: string;
+        email: string;
+        password: string;
+        role: string;
+      } & ProfessorLinkTarget,
+    ) => {
+      if (!input?.fullName?.trim()) throw new Error("Nome obrigatório");
+      if (!input?.email?.includes("@")) throw new Error("Email inválido");
+      if (!input?.password || input.password.length < 6)
+        throw new Error("A senha deve ter ao menos 6 caracteres");
+      if (!CREATABLE_STAFF_ROLES.includes(input?.role as CreatableStaffRole))
+        throw new Error("Papel inválido");
+      if (input.role === "professor") validateProfessorTarget(input);
+      return input as {
+        fullName: string;
+        email: string;
+        password: string;
+        role: CreatableStaffRole;
+      } & ProfessorLinkTarget;
+    },
+  )
   .handler(async ({ data, context }) => {
     const { data: isAdmin, error: roleErr } = await context.supabase.rpc("has_role", {
       _user_id: context.userId,
@@ -420,6 +587,16 @@ export const createStaffUser = createServerFn({ method: "POST" })
       throw new Error(createErr?.message ?? "Falha ao criar usuário");
     }
     const userId = created.user.id;
+
+    if (data.role === "professor") {
+      try {
+        await linkUserAsProfessor(supabaseAdmin, userId, data);
+      } catch (e) {
+        await supabaseAdmin.auth.admin.deleteUser(userId);
+        throw e;
+      }
+      return { ok: true, userId };
+    }
 
     const { error: roleInsertErr } = await supabaseAdmin
       .from("user_roles")
