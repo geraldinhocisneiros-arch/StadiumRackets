@@ -52,6 +52,7 @@ function PendenciasCadastroPage() {
   const [matches, setMatches] = useState<ClientMatch[]>([]);
   const [searching, setSearching] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [suggestions, setSuggestions] = useState<ClientMatch[]>([]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -73,9 +74,31 @@ function PendenciasCadastroPage() {
     if (!linking) {
       setQuery("");
       setMatches([]);
+      setSuggestions([]);
       return;
     }
     setQuery(linking.full_name);
+    // Sugestões: cadastros com o mesmo e-mail ou o mesmo telefone (compara
+    // só os dígitos — o telefone é salvo com formatos diferentes). É só uma
+    // sugestão: quem confirma o vínculo é sempre a recepção.
+    let active = true;
+    (async () => {
+      const email = linking.email.trim().toLowerCase();
+      const digits = onlyDigits(linking.phone).slice(-8);
+      const { data } = await supabase
+        .from("clients")
+        .select("id, full_name, email, phone, active")
+        .limit(5000);
+      if (!active) return;
+      const found = ((data ?? []) as ClientMatch[]).filter((c) => {
+        if (email && (c.email ?? "").trim().toLowerCase() === email) return true;
+        return digits.length === 8 && onlyDigits(c.phone).endsWith(digits);
+      });
+      setSuggestions(found.slice(0, 5));
+    })();
+    return () => {
+      active = false;
+    };
   }, [linking]);
 
   useEffect(() => {
@@ -131,9 +154,8 @@ function PendenciasCadastroPage() {
       <div>
         <h1 className="text-3xl font-bold tracking-tight">Cadastros pendentes</h1>
         <p className="text-muted-foreground">
-          Pessoas que fizeram "primeiro acesso" pelo portal sem que o sistema conseguisse
-          identificar automaticamente (e-mail/telefone diferentes do cadastro). Busque o cadastro
-          certo pra vincular, ou confirme que é gente nova.
+          Pessoas que criaram conta sozinhas em gestaorackets.com/cliente. Vincule ao cadastro
+          que já existe (o sistema sugere pelo e-mail/telefone) ou confirme que é cliente novo.
         </p>
       </div>
 
@@ -208,6 +230,22 @@ function PendenciasCadastroPage() {
                 {linking.phone ? `, ${linking.phone}` : ""}).
               </p>
             )}
+            {suggestions.length > 0 && (
+              <div className="space-y-1">
+                <div className="text-xs font-medium text-muted-foreground">
+                  Provável cadastro (mesmo e-mail ou telefone)
+                </div>
+                {suggestions.map((m) => (
+                  <MatchButton
+                    key={m.id}
+                    m={m}
+                    highlight
+                    disabled={busy === linking?.id}
+                    onClick={() => linkTo(m.id)}
+                  />
+                ))}
+              </div>
+            )}
             <div className="relative">
               <Search className="h-4 w-4 absolute left-2.5 top-2.5 text-muted-foreground" />
               <Input
@@ -226,25 +264,12 @@ function PendenciasCadastroPage() {
                 <div className="text-sm text-muted-foreground py-2">Nenhum cliente encontrado.</div>
               )}
               {matches.map((m) => (
-                <button
+                <MatchButton
                   key={m.id}
-                  type="button"
-                  onClick={() => linkTo(m.id)}
+                  m={m}
                   disabled={busy === linking?.id}
-                  className="w-full text-left rounded-md border p-2 hover:bg-accent flex items-center justify-between gap-2 disabled:opacity-50"
-                >
-                  <div>
-                    <div className="font-medium text-sm">
-                      {m.full_name}
-                      {!m.active && <span className="ml-2 text-xs text-muted-foreground">(inativo)</span>}
-                    </div>
-                    <div className="text-xs text-muted-foreground">
-                      {m.email ?? "sem e-mail"}
-                      {m.phone ? ` · ${m.phone}` : ""}
-                    </div>
-                  </div>
-                  <UserCheck className="h-4 w-4 shrink-0 text-muted-foreground" />
-                </button>
+                  onClick={() => linkTo(m.id)}
+                />
               ))}
             </div>
           </div>
@@ -256,5 +281,44 @@ function PendenciasCadastroPage() {
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+function onlyDigits(v: string | null | undefined): string {
+  return (v ?? "").replace(/\D/g, "");
+}
+
+function MatchButton({
+  m,
+  onClick,
+  disabled,
+  highlight,
+}: {
+  m: ClientMatch;
+  onClick: () => void;
+  disabled?: boolean;
+  highlight?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className={`w-full text-left rounded-md border p-2 hover:bg-accent flex items-center justify-between gap-2 disabled:opacity-50 ${
+        highlight ? "border-emerald-500/50 bg-emerald-500/5" : ""
+      }`}
+    >
+      <div>
+        <div className="font-medium text-sm">
+          {m.full_name}
+          {!m.active && <span className="ml-2 text-xs text-muted-foreground">(inativo)</span>}
+        </div>
+        <div className="text-xs text-muted-foreground">
+          {m.email ?? "sem e-mail"}
+          {m.phone ? ` · ${m.phone}` : ""}
+        </div>
+      </div>
+      <UserCheck className="h-4 w-4 shrink-0 text-muted-foreground" />
+    </button>
   );
 }

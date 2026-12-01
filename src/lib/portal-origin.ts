@@ -53,3 +53,17 @@ export function resolveDestinationForRoles(roles: string[]): string {
   // Sem papéis internos → cliente
   return "/portal/perfil";
 }
+
+/** Domínio oficial — usado nos links que vão para clientes/professores. */
+export const PUBLIC_SITE_ORIGIN = "https://gestaorackets.com";
+
+/**
+ * Origem para montar links enviados por WhatsApp. Se a equipe estiver usando
+ * o endereço técnico do Cloudflare (*.workers.dev), o link sai com o domínio
+ * oficial; em localhost/preview mantém a origem atual (útil para testes).
+ */
+export function publicSiteOrigin(): string {
+  if (typeof window === "undefined") return PUBLIC_SITE_ORIGIN;
+  if (window.location.hostname.endsWith(".workers.dev")) return PUBLIC_SITE_ORIGIN;
+  return window.location.origin;
+}
