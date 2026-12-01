@@ -66,6 +66,17 @@ type RowResult =
 
 const MAX_QUERIES = 5;
 
+type SportFilter = "all" | "tennis" | "pickleball";
+
+const SPORT_OPTIONS: { value: SportFilter; label: string }[] = [
+  { value: "all", label: "Ambos" },
+  { value: "tennis", label: "Tênis" },
+  { value: "pickleball", label: "Pickleball" },
+];
+
+const courtMatchesSport = (c: number, sport: SportFilter): boolean =>
+  sport === "all" ? true : sport === "tennis" ? isTennisCourt(c) : isPickleballCourt(c);
+
 // Aplica os mesmos critérios de sempre (janela oficial de funcionamento e,
 // se for hoje, só a partir da hora atual quando futureOnly) sobre a tabela
 // bruta de disponibilidade de UM dia.
@@ -96,6 +107,9 @@ export function AvailabilitySearchDialog({
     { date: defaultDate ?? dateISO(new Date()), hour: "" },
   ]);
   const [rankingOnly, setRankingOnly] = useState(false);
+  // Esporte: só tênis, só pickleball ou os dois. Filtra as quadras livres
+  // antes de tudo, então vale pra lista, pro "2h seguidas" e pra mensagem.
+  const [sport, setSport] = useState<SportFilter>("all");
   const [futureOnly, setFutureOnly] = useState(true);
   // "A partir do horário escolhido": com hora escolhida, lista daquela hora
   // em diante (qualquer dia) em vez de só aquela hora.
@@ -214,7 +228,10 @@ export function AvailabilitySearchDialog({
   const rowResults = useMemo<RowResult[]>(
     () =>
       queries.map((q): RowResult => {
-        const raw = rawByDate[q.date] ?? [];
+        const raw = (rawByDate[q.date] ?? []).map((r) => ({
+          hour: r.hour,
+          freeCourts: r.freeCourts.filter((c) => courtMatchesSport(c, sport)),
+        }));
         const rows = filterRowsForDate(raw, q.date, futureOnly);
         // Hora escolhida + "a partir do horário escolhido": mostra da hora
         // escolhida EM DIANTE, não só aquela hora (ex.: "sábado, 15h pra frente").
@@ -251,7 +268,7 @@ export function AvailabilitySearchDialog({
         }
         return { query: q, mode: "day", dayRows: rows };
       }),
-    [queries, rawByDate, futureOnly, rankingOnly, fromSelectedHour],
+    [queries, rawByDate, futureOnly, rankingOnly, fromSelectedHour, sport],
   );
 
   const setQueryDate = (idx: number, date: string) => {
@@ -317,7 +334,9 @@ export function AvailabilitySearchDialog({
       });
       return `*${header}${fromSuffix}:*\n${lines.join("\n")}`;
     });
-    return `Stadium Rackets — disponibilidade\n\n${sections.join("\n\n")}`;
+    const sportSuffix =
+      sport === "tennis" ? " (tênis)" : sport === "pickleball" ? " (pickleball)" : "";
+    return `Stadium Rackets — disponibilidade${sportSuffix}\n\n${sections.join("\n\n")}`;
   };
 
   const copyMessage = async () => {
@@ -352,6 +371,29 @@ export function AvailabilitySearchDialog({
         </DialogHeader>
 
         <div className="space-y-4">
+          <div className="space-y-1">
+            <Label className="text-xs">Esporte</Label>
+            <div
+              role="radiogroup"
+              aria-label="Esporte"
+              className="inline-flex rounded-md border p-0.5 gap-0.5"
+            >
+              {SPORT_OPTIONS.map((opt) => (
+                <Button
+                  key={opt.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={sport === opt.value}
+                  size="sm"
+                  variant={sport === opt.value ? "default" : "ghost"}
+                  onClick={() => setSport(opt.value)}
+                >
+                  {opt.label}
+                </Button>
+              ))}
+            </div>
+          </div>
+
           <div className="space-y-2">
             {queries.map((q, idx) => (
               <div key={idx} className="flex flex-wrap items-end gap-2">
