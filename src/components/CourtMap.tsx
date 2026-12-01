@@ -146,6 +146,8 @@ interface Props {
    * botões de ação). Útil para painéis de exibição.
    */
   readOnly?: boolean;
+  /** Quadras exibidas (colunas), na ordem. Padrão: todas. */
+  courts?: readonly number[];
 }
 
 // Sem ocupação ativa: vazia, locação cancelada ou fixo cancelado no dia.
@@ -204,8 +206,8 @@ export function CourtMap({
   onDebtLimitBadgeClick,
   openDebtByClient,
   readOnly = false,
+  courts = COURTS,
 }: Props) {
-  const courts: readonly number[] = COURTS;
   interface Slot {
     cell: CourtCell;
     isStart: boolean;
