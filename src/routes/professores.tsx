@@ -21,6 +21,7 @@ import { useConfirm } from "@/hooks/useConfirm";
 import { Plus, Pencil, Trash2, Loader2, KeyRound, Copy, Check, MessageCircle, CalendarDays } from "lucide-react";
 import { useServerFn } from "@tanstack/react-start";
 import { createTeacherSignupToken } from "@/lib/teachers.functions";
+import { publicSiteOrigin } from "@/lib/portal-origin";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Badge } from "@/components/ui/badge";
@@ -416,7 +417,7 @@ function TeacherAccessDialog({
     setGenerating(true);
     try {
       const r = await createToken({ data: { teacherId: teacher.id } });
-      const url = `${window.location.origin}/professor/cadastro/${r.token}`;
+      const url = `${publicSiteOrigin()}/professor/cadastro/${r.token}`;
       setLink(url);
       setExpiresAt(r.expiresAt);
       onSaved();
@@ -443,7 +444,8 @@ function TeacherAccessDialog({
     if (!teacher || !link) return;
     const msg =
       `Olá ${teacher.name}! Use este link para criar seu acesso ao Stadium Rackets ` +
-      `e gerenciar as aulas dos seus alunos: ${link}`;
+      `e gerenciar as aulas dos seus alunos: ${link}\n\n` +
+      `Depois de criar, entre sempre por ${publicSiteOrigin()}/professor`;
     window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer");
   };
 

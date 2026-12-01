@@ -102,52 +102,18 @@ export const signUpFromPortal = createServerFn({ method: "POST" })
       let pending = false;
 
       if (portal === "cliente") {
-        // Tenta encontrar cliente existente por e-mail ou telefone (sem duplicar).
-        let clientId: string | null = null;
-        {
-          const byEmail = await admin
-            .from("clients")
-            .select("id")
-            .ilike("email", email)
-            .limit(1)
-            .maybeSingle();
-          if (byEmail.data?.id) clientId = byEmail.data.id as string;
-        }
-        if (!clientId && phone) {
-          const byPhone = await admin
-            .from("clients")
-            .select("id")
-            .eq("phone", phone)
-            .limit(1)
-            .maybeSingle();
-          if (byPhone.data?.id) clientId = byPhone.data.id as string;
-        }
-
-        if (clientId) {
-          // Vincula ao portal (upsert manual)
-          const existLink = await admin
-            .from("client_portal_users")
-            .select("id")
-            .eq("user_id", userId)
-            .limit(1)
-            .maybeSingle();
-          if (!existLink.data) {
-            const link = await admin
-              .from("client_portal_users")
-              .insert({ user_id: userId, client_id: clientId, email });
-            if (link.error) throw new Error(link.error.message);
-          }
-        } else {
-          // Não achou por e-mail/telefone (ex.: cadastro antigo sem
-          // contato salvo) — em vez de duplicar o cliente, entra numa
-          // fila pra recepção/diretoria vincular manualmente ao cadastro
-          // certo (ou confirmar que é gente nova mesmo).
-          const pend = await admin
-            .from("pending_client_signups")
-            .insert({ user_id: userId, full_name: fullName, email, phone: phone || null });
-          if (pend.error) throw new Error(pend.error.message);
-          pending = true;
-        }
+        // Todo autocadastro de cliente pelo site entra em "Aguardando
+        // vínculo" (/pendencias-cadastro): a recepção decide se vincula a um
+        // cadastro existente ou cria um cliente novo. Não vinculamos sozinhos
+        // por e-mail/telefone porque nenhum dos dois é verificado aqui —
+        // quem digitasse o telefone de outra pessoa veria o extrato dela.
+        // Quem precisa entrar já vinculado usa o link de cadastro gerado na
+        // ficha do cliente (/portal/cadastro/$token).
+        const pend = await admin
+          .from("pending_client_signups")
+          .insert({ user_id: userId, full_name: fullName, email, phone: phone || null });
+        if (pend.error) throw new Error(pend.error.message);
+        pending = true;
       }
 
       if (portal === "professor") {
