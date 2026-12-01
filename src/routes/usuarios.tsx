@@ -1354,7 +1354,21 @@ function PendingSignupsCard({ onApproved }: { onApproved: () => void }) {
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [linkDialog, setLinkDialog] = useState<PendingSignupRow | null>(null);
+  const [teachers, setTeachers] = useState<{ id: string; name: string; user_id: string | null }[]>(
+    [],
+  );
   const confirm = useConfirm();
+
+  // Professores já existentes com o mesmo primeiro nome — evita "Aprovar como
+  // novo" quando a pessoa já tem cadastro (ex.: "Thulio" x "Thulio gabriel").
+  // Ignora o registro criado pelo próprio autocadastro (mesmo user_id).
+  const similarTeachers = (row: PendingSignupRow) => {
+    const first = firstNameKey(row.full_name);
+    if (!first) return [];
+    return teachers.filter(
+      (t) => t.user_id !== row.user_id && firstNameKey(t.name) === first,
+    );
+  };
 
   const listFn = useServerFn(listPendingSignups);
   const approveFn = useServerFn(approvePendingSignup);
@@ -1363,8 +1377,12 @@ function PendingSignupsCard({ onApproved }: { onApproved: () => void }) {
   const load = async () => {
     setLoading(true);
     try {
-      const data = await listFn();
+      const [data, t] = await Promise.all([
+        listFn(),
+        supabase.from("teachers").select("id, name, user_id"),
+      ]);
       setRows(data as PendingSignupRow[]);
+      setTeachers((t.data ?? []) as { id: string; name: string; user_id: string | null }[]);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Falha ao carregar cadastros pendentes");
     } finally {
@@ -1378,6 +1396,17 @@ function PendingSignupsCard({ onApproved }: { onApproved: () => void }) {
   }, []);
 
   const handleApprove = async (row: PendingSignupRow) => {
+    const similar = row.kind === "professor" ? similarTeachers(row) : [];
+    if (
+      similar.length > 0 &&
+      !(await confirm(
+        `Já existe professor com nome parecido: ${similar.map((t) => t.name).join(", ")}.\n\n` +
+          `Se for a mesma pessoa, cancele e use "Vincular a existente" — senão os alunos, ` +
+          `horários e turmas dele ficam num cadastro e o login em outro.\n\n` +
+          `Aprovar como professor NOVO mesmo assim?`,
+      ))
+    )
+      return;
     setBusyId(row.user_id);
     try {
       await approveFn({ data: { userId: row.user_id } });
@@ -1449,6 +1478,12 @@ function PendingSignupsCard({ onApproved }: { onApproved: () => void }) {
                       ? `Registro novo de professor criado: ${row.autoLinkedName ?? "—"}`
                       : `Casado automaticamente com o cliente: ${row.autoLinkedName ?? "—"}`}
                   </div>
+                  {row.kind === "professor" && similarTeachers(row).length > 0 && (
+                    <div className="text-xs mt-1 rounded bg-amber-500/10 px-2 py-1 text-amber-800 dark:text-amber-300">
+                      ⚠ Já existe: {similarTeachers(row).map((t) => t.name).join(", ")} — se for a
+                      mesma pessoa, use “Vincular a existente”.
+                    </div>
+                  )}
                 </div>
                 <div className="flex gap-2 flex-wrap">
                   <Button
@@ -1617,4 +1652,14 @@ function LinkPendingSignupDialog({
       </DialogContent>
     </Dialog>
   );
+}
+
+/** Primeiro nome sem acento/caixa — só para sugerir duplicidade. */
+function firstNameKey(name: string | null | undefined): string {
+  return (name ?? "")
+    .trim()
+    .split(/\s+/)[0]
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
 }
