@@ -1478,6 +1478,8 @@ function MapaProfessorPage({
   const [loading, setLoading] = useState(true);
   const hasLoadedOnceRef = useRef(false);
   const [cancelTarget, setCancelTarget] = useState<CancelTarget | null>(null);
+  // Turma do próprio professor clicada no mapa → chamada do dia.
+  const [teacherClassDay, setTeacherClassDay] = useState<ClassDayData | null>(null);
   const [feePreview, setFeePreview] = useState<number>(0);
   const [cancelling, setCancelling] = useState(false);
   const sidebarRef = useRef<TeacherSidebarHandle>(null);
@@ -1584,6 +1586,20 @@ function MapaProfessorPage({
   );
 
   const handleCell = async (court: number, hour: number, cell: CourtCell) => {
+    // Turma (pickleball / Escolinha Kids) da qual ele é o professor: abre a
+    // chamada (Veio / Faltou / Cancelou + reposição) em vez de "cancelar aula".
+    if (
+      cell.kind === "fixed" &&
+      !cell.cancelledException &&
+      cell.fixed?.class_id &&
+      cell.fixed.pickleball_classes?.teacher_id === teacher.id
+    ) {
+      setTeacherClassDay({
+        fixed: cell.fixed,
+        siblings: (cell.fixedSiblings ?? []).filter((s) => s.class_id === cell.fixed!.class_id),
+      });
+      return;
+    }
     if (!isMine(cell)) {
       // Mapa completo é só visualização — o professor não pode mexer em
       // aulas de outros clientes, só nas suas (destacadas em amarelo).
@@ -2212,6 +2228,16 @@ function MapaProfessorPage({
           </TabsContent>
         </Tabs>
       </main>
+
+      <ClassDayDialog
+        data={teacherClassDay}
+        date={date}
+        asTeacher
+        onChanged={() => void load()}
+        onOpenChange={(v) => {
+          if (!v) setTeacherClassDay(null);
+        }}
+      />
 
       <RequestReservationDialog
         open={waDialog.open}
