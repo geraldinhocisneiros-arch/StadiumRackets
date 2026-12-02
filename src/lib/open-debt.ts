@@ -148,10 +148,10 @@ export async function buildOpenDebtReminder(
     `Aproveitando o contato: ${quem} com um saldo em aberto de *${fmtBRL(open.debt)}*` +
     (lines.length ? `, referente a:\n${lines.join("\n")}` : ".") +
     (CLUB_PIX_KEY
-      ? `\n\nSem pressa: na próxima vez que vier ao clube, é só acertar na recepção. Se preferir, pode fazer o Pix:\n` +
+      ? `\n\nNa próxima vez que vier ao clube, é só acertar na recepção. Se preferir, pode fazer o Pix:\n` +
         pixLine() +
         `e mandar o comprovante por aqui.`
-      : `\n\nSem pressa: na próxima vez que vier ao clube, é só acertar na recepção.`)
+      : `\n\nNa próxima vez que vier ao clube, é só acertar na recepção.`)
   );
 }
 
