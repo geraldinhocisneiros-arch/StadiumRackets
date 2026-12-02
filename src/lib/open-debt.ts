@@ -98,8 +98,38 @@ function itemLabel(it: OpenDebtItem): string {
   if (it.court != null && it.start_time)
     return `Locação ${courtShort(it.court)} ${hourLabel(it.start_time)}`;
   const desc = (it.description ?? "").trim() || "Lançamento";
+  const mensalidade = mensalidadeLabel(desc);
+  if (mensalidade) return mensalidade;
   return desc.length > 40 ? `${desc.slice(0, 39)}…` : desc;
 }
+
+const MESES =
+  /(janeiro|fevereiro|março|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)/i;
+
+/**
+ * "Mensalidade pickleball — dezembro/26" → "Mensalidade de dezembro do
+ * Pickleball". Mensalidade se refere ao mês, nunca a um dia: o dia em que
+ * ela foi gerada (1º) não é o vencimento do aluno.
+ */
+function mensalidadeLabel(desc: string): string | null {
+  const n = desc
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  if (!n.startsWith("mensalidade")) return null;
+  const mes = MESES.exec(desc)?.[1]?.toLowerCase().replace("marco", "março");
+  const esporte = n.includes("pickle")
+    ? " do Pickleball"
+    : n.includes("tenis")
+      ? " do Tênis"
+      : n.includes("escolinha")
+        ? " da Escolinha"
+        : "";
+  return mes ? `Mensalidade de ${mes}${esporte}` : `Mensalidade${esporte}`;
+}
+
+const isMensalidade = (it: OpenDebtItem) =>
+  it.court == null && mensalidadeLabel(it.description ?? "") != null;
 
 const MAX_ITEMS_IN_MESSAGE = 5;
 
@@ -119,7 +149,9 @@ export function formatOpenDebtItems(items: OpenDebtItem[], debt: number): string
   }
   for (const it of shown) {
     lines.push(
-      `• ${ddmm(it.booking_date ?? it.entry_date)} — ${itemLabel(it)} — ${fmtBRL(Number(it.amount))}`,
+      isMensalidade(it)
+        ? `• ${itemLabel(it)} — ${fmtBRL(Number(it.amount))}`
+        : `• ${ddmm(it.booking_date ?? it.entry_date)} — ${itemLabel(it)} — ${fmtBRL(Number(it.amount))}`,
     );
   }
   const sum = items.reduce((s, it) => s + Number(it.amount || 0), 0);
@@ -149,10 +181,8 @@ export async function buildOpenDebtReminder(
     `Ah, e só pra você saber: ficou um valor de *${fmtBRL(open.debt)}* pra acertar ${onde}` +
     (lines.length ? `, referente a:\n${lines.join("\n")}` : ".") +
     (CLUB_PIX_KEY
-      ? `\n\nQuando passar pelo clube, a recepção resolve rapidinho. Se preferir, pode fazer o Pix:\n` +
-        pixLine() +
-        `e mandar o comprovante por aqui.`
-      : `\n\nQuando passar pelo clube, a recepção resolve rapidinho.`)
+      ? `\n\nSe preferir, pode fazer o Pix:\n` + pixLine() + `e mandar o comprovante por aqui.`
+      : "")
   );
 }
 

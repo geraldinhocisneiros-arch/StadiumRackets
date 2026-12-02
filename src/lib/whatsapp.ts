@@ -220,7 +220,7 @@ async function buildNotificationMessage(params: NotifyParams): Promise<
 
   const { data: client } = await supabase
     .from("clients")
-    .select("full_name, phone, financial_responsible, due_day, client_categories(name)")
+    .select("full_name, phone, financial_responsible, client_categories(name)")
     .eq("id", clientId)
     .maybeSingle();
 
@@ -331,19 +331,17 @@ async function buildNotificationMessage(params: NotifyParams): Promise<
 
   // Mensalidade da escolinha: é gerada no dia 1º, mas cada aluno tem o seu
   // dia de vencimento — então a mensagem é um lembrete da mensalidade do
-  // mês, nunca "em aberto", e não leva o lembrete de saldo devedor.
+  // mês (sem dia), nunca "em aberto", e não leva o lembrete de saldo devedor.
   if (escolinha) {
     const doAluno = dependentFirstName ? ` de ${dependentFirstName}` : "";
     const mes = referenceMonth ? ` de ${longMonthRef(referenceMonth).split("/")[0]}` : "";
     const mensalidade = `mensalidade${mes} da *${escolinha}*${doAluno}`;
-    const dueDay = (client as { due_day?: number | null }).due_day ?? null;
-    const vencimento = dueDay ? `, com vencimento no dia ${dueDay}` : "";
     const isPagamento =
       accountDirection === "credito" || (accountDirection !== "debito" && received !== false);
     const corpo = isPagamento
       ? `Recebemos o pagamento da ${mensalidade}, no valor de *${fmtBRL(displayAmount)}*. Muito obrigado! 🙌` +
         (saldoBlock ? `\n\n${saldoBlock}` : "")
-      : `Passando só pra lembrar da ${mensalidade}, no valor de *${fmtBRL(displayAmount)}*${vencimento}.\n\n` +
+      : `Passando só pra lembrar da ${mensalidade}, no valor de *${fmtBRL(displayAmount)}*.\n\n` +
         `Quando ficar bom pra você, é só acertar na recepção ou chamar a gente por aqui.`;
     const message =
       `${intro}\n\n` + `${corpo}\n\n` + `Qualquer dúvida, estamos por aqui. Boas aulas! 🎾`;
