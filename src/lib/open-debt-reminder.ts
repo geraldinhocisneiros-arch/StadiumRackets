@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
-import { fmtBRL } from "@/lib/format";
+import { fmtBRL, todayISO } from "@/lib/format";
+import { isBeforeMensalidadeDueDay, mensalidadeDueReminderText } from "@/lib/mensalidade";
 import { addDaysISO, findFixedExceptionForHour, timeToHours, courtShort } from "@/lib/court-map";
 import { fetchCourtMapData } from "@/lib/court-map-data";
 import {
@@ -8,6 +9,7 @@ import {
   fetchOpenDebtByClient,
   fetchOpenDebtItems,
   formatOpenDebtItems,
+  isMensalidade,
 } from "@/lib/open-debt";
 import { buildWhatsAppUrl, normalizePhoneForWhatsApp } from "@/lib/whatsapp";
 
@@ -109,6 +111,18 @@ async function buildD1Message(params: {
 
   const items = await fetchOpenDebtItems(params.clientId);
   const lines = formatOpenDebtItems(items, params.debt);
+  // Até o dia 10, se tudo o que está em aberto é a mensalidade do mês, vai
+  // o lembrete de vencimento da mensalidade (ela ainda está no prazo).
+  const monthStart = todayISO().slice(0, 8) + "01";
+  const onlyCurrentMensalidade =
+    items.length > 0 && items.every((it) => isMensalidade(it) && it.entry_date >= monthStart);
+  if (onlyCurrentMensalidade && isBeforeMensalidadeDueDay()) {
+    return {
+      url: buildWhatsAppUrl(phone, mensalidadeDueReminderText(params.debt)),
+      recipientName: recipientFirstName,
+    };
+  }
+
   const deQuem = dependentFirstName ? ` da conta de ${dependentFirstName}` : "";
   const message =
     `Oi, ${recipientFirstName}! Tudo bem? 😊 Aqui é da Stadium Rackets.\n\n` +

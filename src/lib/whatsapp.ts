@@ -1,7 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { fmtBRL, fmtDate } from "@/lib/format";
-import { longMonthRef } from "@/lib/mensalidade";
+import { longMonthRef, mensalidadeDueReminderText } from "@/lib/mensalidade";
 import { buildOpenDebtReminder } from "@/lib/open-debt";
 import { courtLongLabel, courtShort } from "@/lib/court-map";
 
@@ -15,9 +15,21 @@ export function normalizePhoneForWhatsApp(phone: string | null | undefined): str
   return digits;
 }
 
-/** Monta a URL wa.me com mensagem pré-preenchida. */
+/** Celular/tablet: lá o wa.me abre o app do WhatsApp, que trata emoji direito. */
+function isMobileDevice(): boolean {
+  if (typeof navigator === "undefined") return false;
+  return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+}
+
+/**
+ * Monta o link do WhatsApp com mensagem pré-preenchida. No computador abre
+ * direto o WhatsApp Web: pelo wa.me o link podia cair no WhatsApp Desktop,
+ * que trocava os emojis da mensagem por "�".
+ */
 export function buildWhatsAppUrl(phone: string, message: string): string {
-  return `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
+  const text = encodeURIComponent(message);
+  if (isMobileDevice()) return `https://wa.me/${phone}?text=${text}`;
+  return `https://web.whatsapp.com/send?phone=${phone}&text=${text}`;
 }
 
 /**
@@ -345,8 +357,7 @@ async function buildNotificationMessage(params: NotifyParams): Promise<
         `Recebemos o pagamento da ${mensalidade}, no valor de *${fmtBRL(displayAmount)}*. Muito obrigado! 🙌` +
         (saldoBlock ? `\n\n${saldoBlock}` : "") +
         `\n\nQualquer dúvida, estamos por aqui. Boas aulas! 🎾`
-      : `Oi, gente! Tudo bem? 😊 Passando só pra lembrar que o dia 10 está chegando e é a data de vencimento da mensalidade.\n\n` +
-        `Abraço,\nEquipe Stadium Rackets 🎾`;
+      : mensalidadeDueReminderText(displayAmount);
     return { url: buildWhatsAppUrl(phone, message), firstName: recipientFirstName };
   }
 

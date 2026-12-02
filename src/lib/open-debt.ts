@@ -128,7 +128,7 @@ function mensalidadeLabel(desc: string): string | null {
   return mes ? `Mensalidade de ${mes}${esporte}` : `Mensalidade${esporte}`;
 }
 
-const isMensalidade = (it: OpenDebtItem) =>
+export const isMensalidade = (it: OpenDebtItem) =>
   it.court == null && mensalidadeLabel(it.description ?? "") != null;
 
 const MAX_ITEMS_IN_MESSAGE = 5;

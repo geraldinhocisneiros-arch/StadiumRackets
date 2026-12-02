@@ -1,7 +1,23 @@
 // Mensalidade da escolinha (tênis/pickleball) lançada no Caixa com o mês
 // de referência (payments.reference_month, sempre dia 1º do mês).
 
-import { todayISO } from "@/lib/format";
+import { fmtBRL, todayISO } from "@/lib/format";
+
+/** Dia do mês em que vence a mensalidade das escolinhas (tênis e pickleball). */
+export const MENSALIDADE_DUE_DAY = 10;
+
+/** Até o dia do vencimento (exclusive) a mensalidade do mês ainda está no prazo. */
+export const isBeforeMensalidadeDueDay = (): boolean =>
+  Number(todayISO().slice(8, 10)) < MENSALIDADE_DUE_DAY;
+
+/**
+ * Lembrete de vencimento da mensalidade da escolinha — texto definido pela
+ * gerência, com o valor. Usado no lançamento do caixa e no aviso de véspera.
+ */
+export const mensalidadeDueReminderText = (amount: number): string =>
+  `Oi, gente! Tudo bem? 😊 Passando só pra lembrar que o dia ${MENSALIDADE_DUE_DAY} está chegando ` +
+  `e é a data de vencimento da mensalidade, no valor de *${fmtBRL(amount)}*.\n\n` +
+  `Abraço,\nEquipe Stadium Rackets 🎾`;
 
 const MONTHS = [
   "janeiro",
