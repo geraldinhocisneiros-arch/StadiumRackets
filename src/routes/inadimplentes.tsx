@@ -28,7 +28,7 @@ import {
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
-import { fmtBRL } from "@/lib/format";
+import { fmtBRL, todayISO } from "@/lib/format";
 import { fetchAll } from "@/lib/fetchAll";
 import { useUrlState } from "@/hooks/useUrlState";
 import {
@@ -117,6 +117,25 @@ const MONTH_NAMES = [
   "Dezembro",
 ];
 
+/** Dia do mês em que vence a mensalidade das escolinhas (tênis e pickleball). */
+const ESCOLINHA_DUE_DAY = 10;
+
+/**
+ * Débito de mensalidade lançado no mês atual. Até o vencimento (dia 10) ele
+ * ainda não é atraso: a mensalidade é gerada no dia 1º e o aluno não deve
+ * aparecer como inadimplente só por causa dela.
+ */
+function isCurrentMonthMensalidade(
+  e: { entry_type: string; entry_date: string; description: string | null },
+  monthStart: string,
+): boolean {
+  return (
+    e.entry_type === "debito" &&
+    e.entry_date >= monthStart &&
+    (e.description ?? "").trim().toLowerCase().startsWith("mensalidade")
+  );
+}
+
 function InadimplentesPage() {
   const { isAdmin, isRecepcionista, isDiretoria } = useAuth();
   const canUseMonthEndProjection = isAdmin || isRecepcionista || isDiretoria;
@@ -135,33 +154,37 @@ function InadimplentesPage() {
 
   const load = async () => {
     setLoading(true);
-    const [cliAll, entries, { data: followups }, { data: exceptedIds }, { data: cats }] = await Promise.all([
-      // fetchAll em vez de select() cru: o Supabase limita seleções sem
-      // paginação a 1000 linhas por padrão. Com 1181+ clientes ativos, essa
-      // busca cortava silenciosamente uma parte (em ordem alfabética) da
-      // lista de inadimplentes — quem ficasse depois do corte nunca
-      // aparecia como devedor aqui, mesmo com saldo negativo real.
-      fetchAll<{
-        id: string;
-        full_name: string;
-        phone: string | null;
-        email: string | null;
-        due_day: number | null;
-        financial_responsible: string | null;
-        active: boolean;
-        category_id: string | null;
-      }>(
-        "clients",
-        "id, full_name, phone, email, due_day, financial_responsible, active, category_id",
-      ),
-      fetchAll<{ client_id: string; entry_type: string; amount: number; entry_date: string }>(
-        "account_entries",
-        "client_id, entry_type, amount, entry_date",
-      ),
-      supabase.from("client_followups" as any).select("client_id, message_sent, followup_date"),
-      supabase.rpc("debt_limit_excepted_client_ids" as any),
-      supabase.from("client_categories").select("id, name").order("name"),
-    ]);
+    const [cliAll, entries, { data: followups }, { data: exceptedIds }, { data: cats }] =
+      await Promise.all([
+        // fetchAll em vez de select() cru: o Supabase limita seleções sem
+        // paginação a 1000 linhas por padrão. Com 1181+ clientes ativos, essa
+        // busca cortava silenciosamente uma parte (em ordem alfabética) da
+        // lista de inadimplentes — quem ficasse depois do corte nunca
+        // aparecia como devedor aqui, mesmo com saldo negativo real.
+        fetchAll<{
+          id: string;
+          full_name: string;
+          phone: string | null;
+          email: string | null;
+          due_day: number | null;
+          financial_responsible: string | null;
+          active: boolean;
+          category_id: string | null;
+        }>(
+          "clients",
+          "id, full_name, phone, email, due_day, financial_responsible, active, category_id",
+        ),
+        fetchAll<{
+          client_id: string;
+          entry_type: string;
+          amount: number;
+          entry_date: string;
+          description: string | null;
+        }>("account_entries", "client_id, entry_type, amount, entry_date, description"),
+        supabase.from("client_followups" as any).select("client_id, message_sent, followup_date"),
+        supabase.rpc("debt_limit_excepted_client_ids" as any),
+        supabase.from("client_categories").select("id, name").order("name"),
+      ]);
 
     setCategories((cats ?? []) as CategoryOption[]);
 
@@ -172,10 +195,18 @@ function InadimplentesPage() {
     const exceptedSet = new Set((exceptedIds ?? []) as string[]);
 
     const balanceMap = new Map<string, number>();
-    (entries ?? []).forEach((e: { client_id: string; entry_type: string; amount: number }) => {
+    // Até o dia 10: mensalidade do mês ainda não vencida, por cliente.
+    const today = todayISO();
+    const beforeDueDay = Number(today.slice(8, 10)) < ESCOLINHA_DUE_DAY;
+    const monthStart = today.slice(0, 8) + "01";
+    const notYetDueMap = new Map<string, number>();
+    (entries ?? []).forEach((e) => {
       const cur = balanceMap.get(e.client_id) ?? 0;
       const delta = e.entry_type === "credito" ? Number(e.amount) : -Number(e.amount);
       balanceMap.set(e.client_id, cur + delta);
+      if (beforeDueDay && isCurrentMonthMensalidade(e, monthStart)) {
+        notYetDueMap.set(e.client_id, (notYetDueMap.get(e.client_id) ?? 0) + Number(e.amount));
+      }
     });
 
     const followupMap = new Map<string, { message_sent: boolean; followup_date: string | null }>();
@@ -212,7 +243,10 @@ function InadimplentesPage() {
           category_id: c.category_id ?? null,
         };
       })
-      .filter((c) => c.balance < 0)
+      // Saldo negativo só por causa da mensalidade do mês (antes do dia 10)
+      // não entra: o aluno ainda está dentro do prazo. Quem tem outras
+      // dívidas continua aparecendo, com o saldo completo.
+      .filter((c) => c.balance < 0 && c.balance + (notYetDueMap.get(c.id) ?? 0) < -0.009)
       .sort((a, b) => a.balance - b.balance);
 
     setRows(list);
@@ -420,7 +454,8 @@ function InadimplentesPage() {
         }
       }
       if (categoryFilter !== "all") {
-        if (categoryFilter === "none" ? r.category_id : r.category_id !== categoryFilter) return false;
+        if (categoryFilter === "none" ? r.category_id : r.category_id !== categoryFilter)
+          return false;
       }
       return true;
     });
@@ -462,14 +497,20 @@ function InadimplentesPage() {
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Inadimplentes</h1>
           <p className="text-muted-foreground">Clientes ativos com saldo negativo na conta</p>
+          {Number(todayISO().slice(8, 10)) < ESCOLINHA_DUE_DAY && (
+            <p className="text-xs text-muted-foreground mt-1">
+              Até o dia {ESCOLINHA_DUE_DAY}, alunos de escolinha cuja única pendência é a
+              mensalidade do mês não aparecem aqui.
+            </p>
+          )}
           {selectedCategoryLabel && (
             <p className="hidden print:block text-sm font-medium mt-1">
               Categoria: {selectedCategoryLabel}
             </p>
           )}
           <p className="text-xs text-muted-foreground mt-1">
-            <span className="text-orange-500 font-bold">*</span> = na lista de exceções — não
-            cobrar automaticamente
+            <span className="text-orange-500 font-bold">*</span> = na lista de exceções — não cobrar
+            automaticamente
           </p>
         </div>
         <div className="flex gap-2 print:hidden">
@@ -738,7 +779,9 @@ function InadimplentesPage() {
                       </TableCell>
                       <TableCell className="text-right">
                         <div className="flex items-center justify-end gap-1.5">
-                          <span className="font-semibold text-destructive">{fmtBRL(r.balance)}</span>
+                          <span className="font-semibold text-destructive">
+                            {fmtBRL(r.balance)}
+                          </span>
                           {canUseMonthEndProjection && (
                             <MonthEndProjectionButton clientId={r.id} iconOnly />
                           )}
