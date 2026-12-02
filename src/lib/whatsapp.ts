@@ -184,7 +184,7 @@ async function getFamilyBalances(
 function formatFamilyBlock(members: FamilyMember[], title: string): string {
   const total = members.reduce((s, m) => s + m.balance, 0);
   let header: string;
-  if (total < 0) header = `*${title}: NEGATIVO EM ${fmtBRL(Math.abs(total))}*`;
+  if (total < 0) header = `*${title}: ${fmtBRL(Math.abs(total))} em aberto*`;
   else if (total > 0) header = `*${title}: ${fmtBRL(total)} (positivo)*`;
   else header = `*${title}: zerado*`;
 
@@ -290,9 +290,9 @@ async function buildNotificationMessage(params: NotifyParams): Promise<
     const balance = Number(balanceData ?? 0);
     saldoBlock =
       balance < 0
-        ? `*Saldo NEGATIVO EM: ${fmtBRL(Math.abs(balance))}*`
+        ? `*Saldo em aberto: ${fmtBRL(Math.abs(balance))}*`
         : balance > 0
-          ? `*Saldo positivo: ${fmtBRL(balance)}*`
+          ? `*Crédito disponível: ${fmtBRL(balance)}*`
           : "*Saldo zerado*";
   }
 
@@ -303,14 +303,6 @@ async function buildNotificationMessage(params: NotifyParams): Promise<
     .trim();
   const isEstorno = catNorm === "estorno" && !escolinha;
 
-  const tipo = isEstorno
-    ? "estorno"
-    : accountDirection === "credito"
-      ? "crédito"
-      : accountDirection === "debito"
-        ? "débito"
-        : "lançamento";
-
   const contaRef = dependentFirstName ? `na conta de ${dependentFirstName}` : "na sua conta";
 
   // Formata data e hora do registro de pagamento
@@ -320,7 +312,7 @@ async function buildNotificationMessage(params: NotifyParams): Promise<
     if (!Number.isNaN(d.getTime())) {
       const dia = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Recife" }).format(d);
       if (escolinha) {
-        quandoLinha = `*Data:* ${dia}`;
+        quandoLinha = `📅 ${dia}`;
       }
       const horaSlot = startTime
         ? startTime.length >= 5
@@ -334,7 +326,7 @@ async function buildNotificationMessage(params: NotifyParams): Promise<
           minute: "2-digit",
           timeZone: "America/Recife",
         }).format(d);
-      if (!escolinha) quandoLinha = `*Data:* ${dia} às *${hora}*`;
+      if (!escolinha) quandoLinha = `📅 ${dia} às ${hora}`;
     }
   }
 
@@ -347,13 +339,22 @@ async function buildNotificationMessage(params: NotifyParams): Promise<
       : received === false && accountDirection !== "credito"
         ? `Registramos a ${mensalidade} no valor de *${fmtBRL(displayAmount)}*, ainda *em aberto*.`
         : `Recebemos o pagamento de *${fmtBRL(displayAmount)}* referente à ${mensalidade}.`
-    : `Realizamos o ${tipo} de *${fmtBRL(displayAmount)}* ${contaRef} referente à utilização da quadra.`;
+    : isEstorno
+      ? `Fizemos um estorno de *${fmtBRL(displayAmount)}* ${contaRef}.`
+      : accountDirection === "credito"
+        ? `Recebemos o pagamento de *${fmtBRL(displayAmount)}* e já creditamos ${contaRef}. Muito obrigado! 🙌`
+        : `Só pra você acompanhar: registramos *${fmtBRL(displayAmount)}* ${contaRef}, referente ao uso da quadra.`;
 
   const intro = dependentFirstName
-    ? `Olá ${recipientFirstName}! Stadium Rackets.\n\n*Esta mensagem é referente ao seu dependente ${dependentFirstName}* (não à sua conta pessoal).`
-    : `Olá ${recipientFirstName}! Stadium Rackets.`;
+    ? `Olá, ${recipientFirstName}! Tudo bem? Aqui é da Stadium Rackets. 🎾\n\nEsta mensagem é sobre a conta de *${dependentFirstName}* (não a sua conta pessoal).`
+    : `Olá, ${recipientFirstName}! Tudo bem? Aqui é da Stadium Rackets. 🎾`;
 
   const debtReminder = await buildOpenDebtReminder(clientId, dependentFirstName);
+
+  // Quando já vai o lembrete do saldo em aberto (com o mesmo valor e os
+  // lançamentos), o bloco de saldo só repetiria a cobrança — fica de fora
+  // na conta individual. Na conta familiar ele mostra o detalhe por pessoa.
+  if (debtReminder && !responsibleId) saldoBlock = "";
 
   // A mensagem do lançamento NÃO confirma reserva: a confirmação vai em
   // mensagem separada (offerBookingReservedNotification). As duas juntas
@@ -364,7 +365,7 @@ async function buildNotificationMessage(params: NotifyParams): Promise<
     (quandoLinha ? `${quandoLinha}\n` : "") +
     (saldoBlock ? `\n${saldoBlock}\n\n` : "\n") +
     (debtReminder ? `${debtReminder}\n\n` : "") +
-    `Qualquer dúvida estamos à disposição. Obrigado!`;
+    `Qualquer dúvida, é só chamar por aqui. Bom jogo!`;
 
   return { url: buildWhatsAppUrl(phone, message), firstName: recipientFirstName };
 }
@@ -457,8 +458,15 @@ export async function sendOverdueBalanceReminder(clientId: string) {
       family,
       `Saldo em aberto consolidado (${family[0].firstName} + dependentes)`,
     );
-    const intro = `Olá ${recipientFirstName}! Stadium Rackets.\n\nSegue atualização da conta familiar:`;
-    message = `${intro}\n\n` + `${block}\n\n` + `Qualquer dúvida estamos à disposição. Obrigado!`;
+    const intro =
+      `Olá, ${recipientFirstName}! Tudo bem? Aqui é da Stadium Rackets. 🎾\n\n` +
+      `Passando só pra deixar você por dentro de como está a conta da família:`;
+    message =
+      `${intro}\n\n` +
+      `${block}\n\n` +
+      `Quando for melhor pra você, é só passar na recepção ou nos chamar por aqui que a gente acerta. ` +
+      `Se achar que tem algo errado, avisa que conferimos com prazer.\n\n` +
+      `Obrigado e até a próxima partida!`;
   } else {
     const { data: balanceData } = await supabase.rpc("client_account_balance", {
       _client_id: clientId,
@@ -469,10 +477,12 @@ export async function sendOverdueBalanceReminder(clientId: string) {
       return;
     }
     const valorAberto = fmtBRL(Math.abs(balance));
-    const intro = `Olá *${recipientFirstName}*! Stadium Rackets.`;
-    const linhaSaldo = `Identificamos um *saldo em aberto* na sua conta no valor de *${valorAberto}*.`;
     message =
-      `${intro}\n\n` + `${linhaSaldo}\n\n` + `Qualquer dúvida estamos à disposição. Obrigado!`;
+      `Olá, ${recipientFirstName}! Tudo bem? Aqui é da Stadium Rackets. 🎾\n\n` +
+      `Passando só pra lembrar que ficou um saldo de *${valorAberto}* em aberto na sua conta aqui no clube.\n\n` +
+      `Quando for melhor pra você, é só passar na recepção ou nos chamar por aqui que a gente acerta. ` +
+      `Se achar que tem algo errado, avisa que conferimos com prazer.\n\n` +
+      `Obrigado e até a próxima partida!`;
   }
 
   openWhatsApp(buildWhatsAppUrl(phone, message));
@@ -481,7 +491,7 @@ export async function sendOverdueBalanceReminder(clientId: string) {
 
 /**
  * Alerta de limite de débito atingido (clientes mensalistas) — mensagem
- * literal fixa pelo pedido, nome/valor substituídos pelos dados reais do
+ * em tom acolhedor (pedido da gerência), nome/valor vindos dos dados do
  * cliente. Abre o WhatsApp já preenchido; o envio em si só acontece
  * quando o usuário clica em enviar dentro do próprio WhatsApp.
  */
@@ -496,17 +506,16 @@ export function sendDebtLimitAlertWhatsApp(params: {
     toast.info("Cliente sem telefone cadastrado — não é possível enviar WhatsApp.");
     return;
   }
-  const message = `Olá, ${params.fullName}! Stadium Rackets.
+  const firstName = params.fullName.split(" ")[0];
+  const message = `Olá, ${firstName}! Tudo bem? Aqui é da Stadium Rackets. 🎾
 
-Seu saldo devedor no Stadium Rackets é de ${fmtBRL(params.debtAmount)}.
+Notamos que sua conta está com um saldo em aberto de *${fmtBRL(params.debtAmount)}* e queremos te ajudar a manter seu horário fixo garantido.
 
-Sua próxima locação está em risco. Para mantê-la e seu plano mensal ativos, é preciso quitar o débito e adicionar crédito para cobrir as locações restantes do mês — só zerar o saldo não é suficiente, pois os horários de mensalistas são pagos antecipadamente.
+Como os horários de mensalista funcionam com pagamento antecipado, o ideal é acertar esse valor e já deixar crédito para as locações que ainda faltam no mês — assim seu horário fica reservado pra você sem nenhuma preocupação.
 
-Sem regularização, as locações podem ser suspensas e o plano cancelado, com perda do horário.
+Lembrando que, se precisar cancelar alguma locação com 3h ou mais de antecedência, o crédito fica guardado para usar depois.
 
-Cancelamentos com 3h+ de antecedência mantêm o crédito para uso futuro.
-
-Fale com a gente para regularizar!`;
+Pode nos chamar por aqui ou passar na recepção que a gente resolve junto. Conte com a gente!`;
   openWhatsApp(buildWhatsAppUrl(phone, message));
   void logWhatsAppSent(params.clientId, "debt_limit_alert");
 }
@@ -574,28 +583,30 @@ export async function sendMonthEndCreditWhatsApp(params: { clientId: string }) {
   if (family.length === 1) {
     const m = family[0];
     const balanceLabel =
-      m.currentBalance < 0 ? `*${fmtBRL(m.currentBalance)} (negativo)*` : fmtBRL(m.currentBalance);
-    body = `Seu saldo atual no Stadium Rackets é de ${balanceLabel}, mas suas locações do horário fixo que ainda faltam este mês não estão totalmente cobertas por esse crédito.
+      m.currentBalance < 0
+        ? `*${fmtBRL(Math.abs(m.currentBalance))} em aberto*`
+        : fmtBRL(m.currentBalance);
+    body = `Fizemos as contas do seu horário fixo: hoje seu saldo aqui no clube é de ${balanceLabel}, e ele ainda não cobre todas as locações que faltam neste mês.
 
-*Para terminar o mês sem ficar negativo, é necessário adicionar ${fmtBRL(m.amountNeeded)} de crédito.*`;
+Pra fechar o mês tranquilo, sugerimos adicionar *${fmtBRL(m.amountNeeded)}* de crédito.`;
   } else {
     const totalNeeded = family.reduce((s, m) => s + m.amountNeeded, 0);
     const lines = family
       .filter((m) => m.amountNeeded > 0)
       .map((m) => `  • ${m.fullName.split(" ")[0]}: ${fmtBRL(m.amountNeeded)}`)
       .join("\n");
-    body = `Vocês têm locações do horário fixo que ainda faltam este mês e não estão totalmente cobertas pelo crédito atual de cada um:
+    body = `Fizemos as contas dos horários fixos da família: o crédito atual ainda não cobre todas as locações que faltam neste mês. Ficou assim:
 
 ${lines}
 
-*Para terminar o mês sem ficar negativo, é necessário adicionar ao todo ${fmtBRL(totalNeeded)} de crédito (o valor de cada um está acima).*`;
+Pra fechar o mês tranquilo, sugerimos adicionar ao todo *${fmtBRL(totalNeeded)}* de crédito (o valor de cada um está acima).`;
   }
 
-  const message = `Olá, ${responsible.fullName}! Stadium Rackets.
+  const message = `Olá, ${responsible.fullName.split(" ")[0]}! Tudo bem? Aqui é da Stadium Rackets. 🎾
 
 ${body}
 
-Fale com a gente para regularizar!`;
+Quando for melhor pra você, é só passar na recepção ou nos chamar por aqui. Qualquer dúvida, estamos à disposição!`;
   openWhatsApp(buildWhatsAppUrl(phone, message));
   void logWhatsAppSent(params.clientId, "month_end_credit_reminder");
 }

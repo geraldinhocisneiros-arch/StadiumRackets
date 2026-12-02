@@ -641,8 +641,12 @@ function ClientDetailPage() {
     const phoneDigits = client.phone.replace(/\D/g, "");
     const number = phoneDigits.startsWith("55") ? phoneDigits : `55${phoneDigits}`;
     const balLabel =
-      balance < 0 ? "está devendo" : balance > 0 ? "tem saldo a favor de" : "está com saldo zerado";
-    const msg = `Olá ${client.full_name}, segue o extrato da sua conta corrente. Atualmente você ${balLabel} ${fmtBRL(Math.abs(balance))}.`;
+      balance < 0
+        ? `está com um saldo em aberto de ${fmtBRL(Math.abs(balance))}`
+        : balance > 0
+          ? `tem ${fmtBRL(balance)} de crédito disponível`
+          : "está com o saldo zerado";
+    const msg = `Olá, ${client.full_name.split(" ")[0]}! Tudo bem? Aqui é da Stadium Rackets. 🎾\n\nSegue o extrato da sua conta aqui no clube. Hoje sua conta ${balLabel}.\n\nQualquer dúvida, é só chamar!`;
     openWhatsApp(buildWhatsAppUrl(number, msg));
     void logWhatsAppSent(client.id, "extrato");
     toast.info("PDF baixado. Anexe-o à conversa do WhatsApp aberta.");
