@@ -109,16 +109,15 @@ async function buildD1Message(params: {
 
   const items = await fetchOpenDebtItems(params.clientId);
   const lines = formatOpenDebtItems(items, params.debt);
-  const quem = dependentFirstName ? `${dependentFirstName} tem` : "você tem";
-  const quemVem = dependentFirstName ? `${dependentFirstName} vier` : "vier";
+  const deQuem = dependentFirstName ? ` da conta de ${dependentFirstName}` : "";
   const message =
-    `Olá, ${recipientFirstName}! Tudo bem? Passando pra lembrar que ${quem} um saldo em aberto de *${fmtBRL(params.debt)}* aqui no clube` +
+    `Oi, ${recipientFirstName}! Tudo bem? 😊 Aqui é da Stadium Rackets.\n\n` +
+    `Passando rapidinho só pra lembrar do valor de *${fmtBRL(params.debt)}*${deQuem}` +
     (lines.length ? `, referente a:\n${lines.join("\n")}` : ".") +
     (CLUB_PIX_KEY
-      ? `\n\nQuando ${quemVem} jogar amanhã, passe na recepção pra atualizar, ou se preferir, já pode fazer o Pix:\n` +
-        `${pixLine()}\n` +
-        `Depois é só mandar o comprovante aqui. Obrigado e bom jogo!`
-      : `\n\nQuando ${quemVem} jogar amanhã, passe na recepção pra atualizar. Obrigado e bom jogo!`);
+      ? `\n\nSe preferir, pode fazer o Pix:\n${pixLine()}e mandar o comprovante por aqui.`
+      : "") +
+    `\n\nObrigado e bom jogo! 🎾`;
   return { url: buildWhatsAppUrl(phone, message), recipientName: recipientFirstName };
 }
 
