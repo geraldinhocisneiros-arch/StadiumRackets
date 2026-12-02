@@ -338,12 +338,15 @@ async function buildNotificationMessage(params: NotifyParams): Promise<
     const mensalidade = `mensalidade${mes} da *${escolinha}*${doAluno}`;
     const isPagamento =
       accountDirection === "credito" || (accountDirection !== "debito" && received !== false);
-    const corpo = isPagamento
-      ? `Recebemos o pagamento da ${mensalidade}, no valor de *${fmtBRL(displayAmount)}*. Muito obrigado! 🙌` +
-        (saldoBlock ? `\n\n${saldoBlock}` : "")
-      : `Passando só pra lembrar da ${mensalidade}, no valor de *${fmtBRL(displayAmount)}*.`;
-    const message =
-      `${intro}\n\n` + `${corpo}\n\n` + `Qualquer dúvida, estamos por aqui. Boas aulas! 🎾`;
+    // Lembrete da mensalidade: texto fixo definido pela gerência — o
+    // vencimento das escolinhas é sempre no dia 10.
+    const message = isPagamento
+      ? `${intro}\n\n` +
+        `Recebemos o pagamento da ${mensalidade}, no valor de *${fmtBRL(displayAmount)}*. Muito obrigado! 🙌` +
+        (saldoBlock ? `\n\n${saldoBlock}` : "") +
+        `\n\nQualquer dúvida, estamos por aqui. Boas aulas! 🎾`
+      : `Oi, gente! Tudo bem? 😊 Passando só pra lembrar que o dia 10 está chegando e é a data de vencimento da mensalidade.\n\n` +
+        `Abraço,\nEquipe Stadium Rackets 🎾`;
     return { url: buildWhatsAppUrl(phone, message), firstName: recipientFirstName };
   }
 
