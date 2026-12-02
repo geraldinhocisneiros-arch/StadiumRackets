@@ -341,8 +341,7 @@ async function buildNotificationMessage(params: NotifyParams): Promise<
     const corpo = isPagamento
       ? `Recebemos o pagamento da ${mensalidade}, no valor de *${fmtBRL(displayAmount)}*. Muito obrigado! 🙌` +
         (saldoBlock ? `\n\n${saldoBlock}` : "")
-      : `Passando só pra lembrar da ${mensalidade}, no valor de *${fmtBRL(displayAmount)}*.\n\n` +
-        `Quando ficar bom pra você, é só acertar na recepção ou chamar a gente por aqui.`;
+      : `Passando só pra lembrar da ${mensalidade}, no valor de *${fmtBRL(displayAmount)}*.`;
     const message =
       `${intro}\n\n` + `${corpo}\n\n` + `Qualquer dúvida, estamos por aqui. Boas aulas! 🎾`;
     return { url: buildWhatsAppUrl(phone, message), firstName: recipientFirstName };
