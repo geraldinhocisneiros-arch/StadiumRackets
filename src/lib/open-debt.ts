@@ -95,7 +95,8 @@ function hourLabel(t: string): string {
 }
 
 function itemLabel(it: OpenDebtItem): string {
-  if (it.court != null && it.start_time) return `Locação ${courtShort(it.court)} ${hourLabel(it.start_time)}`;
+  if (it.court != null && it.start_time)
+    return `Locação ${courtShort(it.court)} ${hourLabel(it.start_time)}`;
   const desc = (it.description ?? "").trim() || "Lançamento";
   return desc.length > 40 ? `${desc.slice(0, 39)}…` : desc;
 }
@@ -143,15 +144,15 @@ export async function buildOpenDebtReminder(
   if (!open || open.debt <= 0) return null;
   const items = await fetchOpenDebtItems(clientId);
   const lines = formatOpenDebtItems(items, open.debt);
-  const quem = dependentFirstName ? `a conta de ${dependentFirstName} está` : "sua conta está";
+  const onde = dependentFirstName ? `na conta de ${dependentFirstName}` : "na sua conta";
   return (
-    `Aproveitando o contato: ${quem} com um saldo em aberto de *${fmtBRL(open.debt)}*` +
+    `Ah, e só pra você saber: ficou um valor de *${fmtBRL(open.debt)}* pra acertar ${onde}` +
     (lines.length ? `, referente a:\n${lines.join("\n")}` : ".") +
     (CLUB_PIX_KEY
-      ? `\n\nNa próxima vez que vier ao clube, é só acertar na recepção. Se preferir, pode fazer o Pix:\n` +
+      ? `\n\nQuando passar pelo clube, a recepção resolve rapidinho. Se preferir, pode fazer o Pix:\n` +
         pixLine() +
         `e mandar o comprovante por aqui.`
-      : `\n\nNa próxima vez que vier ao clube, é só acertar na recepção.`)
+      : `\n\nQuando passar pelo clube, a recepção resolve rapidinho.`)
   );
 }
 

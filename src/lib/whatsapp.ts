@@ -184,7 +184,7 @@ async function getFamilyBalances(
 function formatFamilyBlock(members: FamilyMember[], title: string): string {
   const total = members.reduce((s, m) => s + m.balance, 0);
   let header: string;
-  if (total < 0) header = `*${title}: ${fmtBRL(Math.abs(total))} em aberto*`;
+  if (total < 0) header = `*${title}: ${fmtBRL(Math.abs(total))} pra acertar*`;
   else if (total > 0) header = `*${title}: ${fmtBRL(total)} (positivo)*`;
   else header = `*${title}: zerado*`;
 
@@ -220,7 +220,7 @@ async function buildNotificationMessage(params: NotifyParams): Promise<
 
   const { data: client } = await supabase
     .from("clients")
-    .select("full_name, phone, financial_responsible, client_categories(name)")
+    .select("full_name, phone, financial_responsible, due_day, client_categories(name)")
     .eq("id", clientId)
     .maybeSingle();
 
@@ -290,7 +290,7 @@ async function buildNotificationMessage(params: NotifyParams): Promise<
     const balance = Number(balanceData ?? 0);
     saldoBlock =
       balance < 0
-        ? `*Saldo em aberto: ${fmtBRL(Math.abs(balance))}*`
+        ? `*Valor pra acertar: ${fmtBRL(Math.abs(balance))}*`
         : balance > 0
           ? `*Crédito disponível: ${fmtBRL(balance)}*`
           : "*Saldo zerado*";
@@ -311,9 +311,6 @@ async function buildNotificationMessage(params: NotifyParams): Promise<
     const d = new Date(paidAt);
     if (!Number.isNaN(d.getTime())) {
       const dia = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Recife" }).format(d);
-      if (escolinha) {
-        quandoLinha = `📅 ${dia}`;
-      }
       const horaSlot = startTime
         ? startTime.length >= 5
           ? startTime.slice(0, 5)
@@ -330,24 +327,38 @@ async function buildNotificationMessage(params: NotifyParams): Promise<
     }
   }
 
-  const deQuem = dependentFirstName ? ` de ${dependentFirstName}` : "";
-  const mesRef = referenceMonth ? ` de ${longMonthRef(referenceMonth)}` : "";
-  const mensalidade = `*mensalidade${mesRef} da ${escolinha}*${deQuem}`;
-  const linhaLancamento = escolinha
-    ? accountDirection === "debito"
-      ? `Lançamos a ${mensalidade} no valor de *${fmtBRL(displayAmount)}* ${contaRef}.`
-      : received === false && accountDirection !== "credito"
-        ? `Registramos a ${mensalidade} no valor de *${fmtBRL(displayAmount)}*, ainda *em aberto*.`
-        : `Recebemos o pagamento de *${fmtBRL(displayAmount)}* referente à ${mensalidade}.`
-    : isEstorno
-      ? `Fizemos um estorno de *${fmtBRL(displayAmount)}* ${contaRef}.`
-      : accountDirection === "credito"
-        ? `Recebemos o pagamento de *${fmtBRL(displayAmount)}* e já creditamos ${contaRef}. Muito obrigado! 🙌`
-        : `Só pra você acompanhar: registramos *${fmtBRL(displayAmount)}* ${contaRef}, referente ao uso da quadra.`;
+  const intro = `Oi, ${recipientFirstName}! Tudo bem? 😊 Aqui é da Stadium Rackets.`;
 
-  const intro = dependentFirstName
-    ? `Olá, ${recipientFirstName}! Tudo bem? Aqui é da Stadium Rackets. 🎾\n\nEsta mensagem é sobre a conta de *${dependentFirstName}* (não a sua conta pessoal).`
-    : `Olá, ${recipientFirstName}! Tudo bem? Aqui é da Stadium Rackets. 🎾`;
+  // Mensalidade da escolinha: é gerada no dia 1º, mas cada aluno tem o seu
+  // dia de vencimento — então a mensagem é um lembrete da mensalidade do
+  // mês, nunca "em aberto", e não leva o lembrete de saldo devedor.
+  if (escolinha) {
+    const doAluno = dependentFirstName ? ` de ${dependentFirstName}` : "";
+    const mes = referenceMonth ? ` de ${longMonthRef(referenceMonth).split("/")[0]}` : "";
+    const mensalidade = `mensalidade${mes} da *${escolinha}*${doAluno}`;
+    const dueDay = (client as { due_day?: number | null }).due_day ?? null;
+    const vencimento = dueDay ? `, com vencimento no dia ${dueDay}` : "";
+    const isPagamento =
+      accountDirection === "credito" || (accountDirection !== "debito" && received !== false);
+    const corpo = isPagamento
+      ? `Recebemos o pagamento da ${mensalidade}, no valor de *${fmtBRL(displayAmount)}*. Muito obrigado! 🙌` +
+        (saldoBlock ? `\n\n${saldoBlock}` : "")
+      : `Passando só pra lembrar da ${mensalidade}, no valor de *${fmtBRL(displayAmount)}*${vencimento}.\n\n` +
+        `Quando ficar bom pra você, é só acertar na recepção ou chamar a gente por aqui.`;
+    const message =
+      `${intro}\n\n` + `${corpo}\n\n` + `Qualquer dúvida, estamos por aqui. Boas aulas! 🎾`;
+    return { url: buildWhatsAppUrl(phone, message), firstName: recipientFirstName };
+  }
+
+  const linhaLancamento = isEstorno
+    ? `Fizemos um estorno de *${fmtBRL(displayAmount)}* ${contaRef}.`
+    : accountDirection === "credito"
+      ? `Recebemos seu pagamento de *${fmtBRL(displayAmount)}* e já está ${contaRef}. Obrigado! 🙌`
+      : `Passando só pra te deixar por dentro: anotamos *${fmtBRL(displayAmount)}* ${contaRef} pelo uso da quadra.`;
+
+  const sobreDependente = dependentFirstName
+    ? `\n\nEssa mensagem é sobre a conta de *${dependentFirstName}*.`
+    : "";
 
   const debtReminder = await buildOpenDebtReminder(clientId, dependentFirstName);
 
@@ -360,12 +371,12 @@ async function buildNotificationMessage(params: NotifyParams): Promise<
   // mensagem separada (offerBookingReservedNotification). As duas juntas
   // confundiam o cliente.
   const message =
-    `${intro}\n\n` +
+    `${intro}${sobreDependente}\n\n` +
     `${linhaLancamento}\n` +
     (quandoLinha ? `${quandoLinha}\n` : "") +
     (saldoBlock ? `\n${saldoBlock}\n\n` : "\n") +
     (debtReminder ? `${debtReminder}\n\n` : "") +
-    `Qualquer dúvida, é só chamar por aqui. Bom jogo!`;
+    `Qualquer coisa, estamos por aqui. Bom jogo! 🎾`;
 
   return { url: buildWhatsAppUrl(phone, message), firstName: recipientFirstName };
 }
@@ -459,14 +470,14 @@ export async function sendOverdueBalanceReminder(clientId: string) {
       `Saldo em aberto consolidado (${family[0].firstName} + dependentes)`,
     );
     const intro =
-      `Olá, ${recipientFirstName}! Tudo bem? Aqui é da Stadium Rackets. 🎾\n\n` +
-      `Passando só pra deixar você por dentro de como está a conta da família:`;
+      `Oi, ${recipientFirstName}! Tudo bem? 😊 Aqui é da Stadium Rackets.\n\n` +
+      `Passando rapidinho só pra te lembrar que ficou um valor pra acertar na conta da família:`;
     message =
       `${intro}\n\n` +
       `${block}\n\n` +
-      `Quando for melhor pra você, é só passar na recepção ou nos chamar por aqui que a gente acerta. ` +
-      `Se achar que tem algo errado, avisa que conferimos com prazer.\n\n` +
-      `Obrigado e até a próxima partida!`;
+      `Quando vierem jogar, é só falar com a gente na recepção, ou, se preferir, chama por aqui mesmo que a gente ajuda. ` +
+      `E se alguma coisa não bater, avisa que a gente confere junto, tá?\n\n` +
+      `Um abraço e bom jogo! 🎾`;
   } else {
     const { data: balanceData } = await supabase.rpc("client_account_balance", {
       _client_id: clientId,
@@ -478,11 +489,11 @@ export async function sendOverdueBalanceReminder(clientId: string) {
     }
     const valorAberto = fmtBRL(Math.abs(balance));
     message =
-      `Olá, ${recipientFirstName}! Tudo bem? Aqui é da Stadium Rackets. 🎾\n\n` +
-      `Passando só pra lembrar que ficou um saldo de *${valorAberto}* em aberto na sua conta aqui no clube.\n\n` +
-      `Quando for melhor pra você, é só passar na recepção ou nos chamar por aqui que a gente acerta. ` +
-      `Se achar que tem algo errado, avisa que conferimos com prazer.\n\n` +
-      `Obrigado e até a próxima partida!`;
+      `Oi, ${recipientFirstName}! Tudo bem? 😊 Aqui é da Stadium Rackets.\n\n` +
+      `Passando rapidinho só pra te lembrar que ficou um valor de *${valorAberto}* pra acertar aqui no clube.\n\n` +
+      `Quando vier jogar, é só falar com a gente na recepção, ou, se preferir, chama por aqui mesmo que a gente ajuda. ` +
+      `E se alguma coisa não bater, avisa que a gente confere junto, tá?\n\n` +
+      `Um abraço e bom jogo! 🎾`;
   }
 
   openWhatsApp(buildWhatsAppUrl(phone, message));
@@ -538,16 +549,17 @@ async function getFamilyMonthEndProjection(clientId: string): Promise<FamilyMont
   const { data } = await supabase.rpc("client_family_month_end_projection", {
     _client_id: clientId,
   } as never);
-  return ((data as never as
-    | {
-        client_id: string;
-        full_name: string;
-        phone: string | null;
-        is_responsible: boolean;
-        current_balance: number;
-        amount_needed: number;
-      }[]
-    | null) ?? []
+  return (
+    (data as never as
+      | {
+          client_id: string;
+          full_name: string;
+          phone: string | null;
+          is_responsible: boolean;
+          current_balance: number;
+          amount_needed: number;
+        }[]
+      | null) ?? []
   ).map((r) => ({
     clientId: r.client_id,
     fullName: r.full_name,
