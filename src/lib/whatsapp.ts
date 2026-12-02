@@ -292,7 +292,7 @@ async function buildNotificationMessage(params: NotifyParams): Promise<
       balance < 0
         ? `*Saldo em aberto: ${fmtBRL(Math.abs(balance))}*`
         : balance > 0
-          ? `*Saldo positivo: ${fmtBRL(balance)}*`
+          ? `*Crédito disponível: ${fmtBRL(balance)}*`
           : "*Saldo zerado*";
   }
 
@@ -303,14 +303,6 @@ async function buildNotificationMessage(params: NotifyParams): Promise<
     .trim();
   const isEstorno = catNorm === "estorno" && !escolinha;
 
-  const tipo = isEstorno
-    ? "estorno"
-    : accountDirection === "credito"
-      ? "crédito"
-      : accountDirection === "debito"
-        ? "débito"
-        : "lançamento";
-
   const contaRef = dependentFirstName ? `na conta de ${dependentFirstName}` : "na sua conta";
 
   // Formata data e hora do registro de pagamento
@@ -320,7 +312,7 @@ async function buildNotificationMessage(params: NotifyParams): Promise<
     if (!Number.isNaN(d.getTime())) {
       const dia = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Recife" }).format(d);
       if (escolinha) {
-        quandoLinha = `*Data:* ${dia}`;
+        quandoLinha = `📅 ${dia}`;
       }
       const horaSlot = startTime
         ? startTime.length >= 5
@@ -334,7 +326,7 @@ async function buildNotificationMessage(params: NotifyParams): Promise<
           minute: "2-digit",
           timeZone: "America/Recife",
         }).format(d);
-      if (!escolinha) quandoLinha = `*Data:* ${dia} às *${hora}*`;
+      if (!escolinha) quandoLinha = `📅 ${dia} às ${hora}`;
     }
   }
 
@@ -347,13 +339,22 @@ async function buildNotificationMessage(params: NotifyParams): Promise<
       : received === false && accountDirection !== "credito"
         ? `Registramos a ${mensalidade} no valor de *${fmtBRL(displayAmount)}*, ainda *em aberto*.`
         : `Recebemos o pagamento de *${fmtBRL(displayAmount)}* referente à ${mensalidade}.`
-    : `Realizamos o ${tipo} de *${fmtBRL(displayAmount)}* ${contaRef} referente à utilização da quadra.`;
+    : isEstorno
+      ? `Fizemos um estorno de *${fmtBRL(displayAmount)}* ${contaRef}.`
+      : accountDirection === "credito"
+        ? `Recebemos o pagamento de *${fmtBRL(displayAmount)}* e já creditamos ${contaRef}. Muito obrigado! 🙌`
+        : `Só pra você acompanhar: registramos *${fmtBRL(displayAmount)}* ${contaRef}, referente ao uso da quadra.`;
 
   const intro = dependentFirstName
-    ? `Olá ${recipientFirstName}! Stadium Rackets.\n\n*Esta mensagem é referente ao seu dependente ${dependentFirstName}* (não à sua conta pessoal).`
-    : `Olá ${recipientFirstName}! Stadium Rackets.`;
+    ? `Olá, ${recipientFirstName}! Tudo bem? Aqui é da Stadium Rackets. 🎾\n\nEsta mensagem é sobre a conta de *${dependentFirstName}* (não a sua conta pessoal).`
+    : `Olá, ${recipientFirstName}! Tudo bem? Aqui é da Stadium Rackets. 🎾`;
 
   const debtReminder = await buildOpenDebtReminder(clientId, dependentFirstName);
+
+  // Quando já vai o lembrete do saldo em aberto (com o mesmo valor e os
+  // lançamentos), o bloco de saldo só repetiria a cobrança — fica de fora
+  // na conta individual. Na conta familiar ele mostra o detalhe por pessoa.
+  if (debtReminder && !responsibleId) saldoBlock = "";
 
   // A mensagem do lançamento NÃO confirma reserva: a confirmação vai em
   // mensagem separada (offerBookingReservedNotification). As duas juntas
@@ -364,7 +365,7 @@ async function buildNotificationMessage(params: NotifyParams): Promise<
     (quandoLinha ? `${quandoLinha}\n` : "") +
     (saldoBlock ? `\n${saldoBlock}\n\n` : "\n") +
     (debtReminder ? `${debtReminder}\n\n` : "") +
-    `Qualquer dúvida estamos à disposição. Obrigado!`;
+    `Qualquer dúvida, é só chamar por aqui. Bom jogo!`;
 
   return { url: buildWhatsAppUrl(phone, message), firstName: recipientFirstName };
 }

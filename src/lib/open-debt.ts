@@ -143,15 +143,15 @@ export async function buildOpenDebtReminder(
   if (!open || open.debt <= 0) return null;
   const items = await fetchOpenDebtItems(clientId);
   const lines = formatOpenDebtItems(items, open.debt);
-  const quem = dependentFirstName ? `${dependentFirstName} tem` : "você tem";
+  const quem = dependentFirstName ? `a conta de ${dependentFirstName} está` : "sua conta está";
   return (
-    `*Lembrete:* ${quem} um saldo em aberto de *${fmtBRL(open.debt)}*` +
+    `Aproveitando o contato: ${quem} com um saldo em aberto de *${fmtBRL(open.debt)}*` +
     (lines.length ? `, referente a:\n${lines.join("\n")}` : ".") +
     (CLUB_PIX_KEY
-      ? `\n\nQuando vier ao clube, passe na recepção pra atualizar, ou se preferir, já pode fazer o Pix:\n` +
+      ? `\n\nSem pressa: na próxima vez que vier ao clube, é só acertar na recepção. Se preferir, pode fazer o Pix:\n` +
         pixLine() +
-        `Depois é só mandar o comprovante aqui.`
-      : `\n\nQuando vier ao clube, passe na recepção pra atualizar.`)
+        `e mandar o comprovante por aqui.`
+      : `\n\nSem pressa: na próxima vez que vier ao clube, é só acertar na recepção.`)
   );
 }
 
