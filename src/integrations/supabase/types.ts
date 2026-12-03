@@ -564,6 +564,7 @@ export type Database = {
           is_demo: boolean
           payment_id: string | null
           status: string
+          substitute_client_id: string | null
           updated_at: string
         }
         Insert: {
@@ -576,6 +577,7 @@ export type Database = {
           is_demo?: boolean
           payment_id?: string | null
           status: string
+          substitute_client_id?: string | null
           updated_at?: string
         }
         Update: {
@@ -588,6 +590,7 @@ export type Database = {
           is_demo?: boolean
           payment_id?: string | null
           status?: string
+          substitute_client_id?: string | null
           updated_at?: string
         }
         Relationships: [
