@@ -143,7 +143,7 @@ export async function fetchCourtMapData(date: string): Promise<CourtMapData> {
     scheduleIds.length
       ? supabase
           .from("client_schedule_attendance")
-          .select("id, client_schedule_id, attendance_date, status, payment_id, amount")
+          .select("id, client_schedule_id, attendance_date, status, payment_id, amount, substitute_client_id")
           .eq("attendance_date", date)
           .in("client_schedule_id", scheduleIds)
       : Promise.resolve(empty),

@@ -51,6 +51,8 @@ import {
 import { moveFixedToday } from "@/lib/fixed-swap";
 import { MessageCircle, History, ArrowLeftRight } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
+import { ClientCombobox, type ClientOption } from "@/components/ClientCombobox";
+import { fetchAll } from "@/lib/fetchAll";
 import { BookingHistoryDialog } from "@/components/BookingHistoryDialog";
 
 export interface AttendanceRow {
@@ -60,6 +62,10 @@ export interface AttendanceRow {
   status: AttendanceStatus;
   payment_id: string | null;
   amount: number | null;
+  // Quem jogou NO LUGAR do fixo neste dia (horário dividido em que um dos
+  // fixos não veio e veio outra pessoa). A presença fica "Veio" no fixo —
+  // pra divisão da quadra continuar a mesma — mas a cobrança vai pra ele.
+  substitute_client_id?: string | null;
 }
 
 export interface ClientAttendanceInfo {
@@ -116,7 +122,7 @@ interface Props {
   movedParticipantClientIds?: string[];
 }
 
-type Mode = "menu" | "confirm_cancel" | "partial_cancel" | "move_today";
+type Mode = "menu" | "confirm_cancel" | "partial_cancel" | "move_today" | "substitute";
 
 const personName = (p: Person) => p.client?.full_name ?? p.schedule.clients?.full_name ?? "cliente";
 
@@ -145,6 +151,15 @@ export function ScheduleAttendanceDialog({
   const [mode, setMode] = useState<Mode>("menu");
   const [cancelTargets, setCancelTargets] = useState<Person[]>([]);
   const [historyOpen, setHistoryOpen] = useState(false);
+  // "Trocar" de uma linha num horário dividido: quem não veio e quem veio
+  // no lugar dele.
+  const [subTarget, setSubTarget] = useState<Person | null>(null);
+  const [subClientId, setSubClientId] = useState("");
+  const [allClients, setAllClients] = useState<ClientOption[]>([]);
+  const [loadingClients, setLoadingClients] = useState(false);
+  // Info (nome/desconto/categoria) dos substitutos já registrados neste slot
+  // — eles normalmente não são fixos, então não vêm no getClientInfo do pai.
+  const [subInfo, setSubInfo] = useState<Record<string, ClientAttendanceInfo>>({});
   const { isAdmin, isDiretoria, isRecepcionista } = useAuth();
   const canSeeHistory = isAdmin || isDiretoria || isRecepcionista;
 
@@ -158,6 +173,8 @@ export function ScheduleAttendanceDialog({
     if (open) {
       setMode("menu");
       setCancelTargets([]);
+      setSubTarget(null);
+      setSubClientId("");
       setMoveCourt(schedule.court ?? 1);
       setMoveStart(schedStartH);
       setMoveEnd(schedEndH);
@@ -180,6 +197,44 @@ export function ScheduleAttendanceDialog({
       client: getClientInfo(s.schedule.client_id),
     })),
   ];
+
+  // Carrega nome/desconto de quem já está registrado como substituto aqui.
+  const substituteIdsKey = people
+    .map((p) => getAttendance(p.schedule.id)?.substitute_client_id)
+    .filter((id): id is string => !!id)
+    .sort()
+    .join(",");
+  useEffect(() => {
+    if (!open || !substituteIdsKey) return;
+    const ids = substituteIdsKey.split(",");
+    void (async () => {
+      const { data } = await supabase
+        .from("clients")
+        .select("id, full_name, default_discount_percent, client_categories(name)")
+        .in("id", ids);
+      const map: Record<string, ClientAttendanceInfo> = {};
+      for (const c of (data ?? []) as Array<{
+        id: string;
+        full_name: string;
+        default_discount_percent: number | null;
+        client_categories: { name: string } | { name: string }[] | null;
+      }>) {
+        const cat = Array.isArray(c.client_categories)
+          ? c.client_categories[0]
+          : c.client_categories;
+        map[c.id] = {
+          id: c.id,
+          full_name: c.full_name,
+          default_discount_percent: c.default_discount_percent,
+          category_name: cat?.name ?? null,
+        };
+      }
+      setSubInfo((prev) => ({ ...prev, ...map }));
+    })();
+  }, [open, substituteIdsKey]);
+
+  const substituteInfoFor = (id: string | null | undefined): ClientAttendanceInfo | null =>
+    id ? (subInfo[id] ?? getClientInfo(id) ?? null) : null;
 
   const statusFor = (scheduleId: string): AttendanceStatus | null =>
     getAttendance(scheduleId)?.status ?? null;
@@ -283,6 +338,11 @@ export function ScheduleAttendanceDialog({
       if (p.schedule.id === justChangedScheduleId) continue;
       const att = getAttendance(p.schedule.id);
       if (!att || !isChargeable(att.status) || !p.client) continue;
+      // Se quem veio foi um substituto, o lançamento é dele — o desconto
+      // a aplicar é o dele, não o do fixo.
+      const billed = att.substitute_client_id
+        ? (substituteInfoFor(att.substitute_client_id) ?? p.client)
+        : p.client;
       const info = hoursInfoFor(p.schedule);
       const hrs = info.activeHours.length ? info.activeHours : [hour];
       const othersStatuses = othersStatusesFor(p, effectiveOverrides);
@@ -297,7 +357,7 @@ export function ScheduleAttendanceDialog({
           startTime: win.start,
           endTime: win.end,
           court,
-          discountPercent: effectiveClientDiscount(p.client),
+          discountPercent: effectiveClientDiscount(billed),
           siblingStatuses: othersStatuses,
           selfStatus: att.status,
         });
@@ -324,12 +384,16 @@ export function ScheduleAttendanceDialog({
     person: Person,
     status: AttendanceStatus,
     batchOverrides?: Map<string, AttendanceStatus>,
+    substitute?: ClientAttendanceInfo | null,
   ): Promise<boolean> => {
     const { schedule: sched, client: cli } = person;
     if (!cli) {
       toast.error("Cliente não encontrado.");
       return false;
     }
+    // Quem paga: o substituto (quando outra pessoa veio no lugar do fixo)
+    // ou o próprio fixo.
+    const billed = substitute ?? cli;
     if (!mensalistaCategoryId && isChargeable(status)) {
       toast.error("Categoria 'Mensalista' não encontrada no caixa — cadastre-a antes.");
       return false;
@@ -363,7 +427,7 @@ export function ScheduleAttendanceDialog({
           startTime: win.start,
           endTime: win.end,
           court,
-          discountPercent: effectiveClientDiscount(cli),
+          discountPercent: effectiveClientDiscount(billed),
           siblingStatuses: othersStatuses,
           selfStatus: status,
         });
@@ -389,11 +453,10 @@ export function ScheduleAttendanceDialog({
           : status === "cancelled_late_charged"
             ? "Cancelou tarde"
             : "Presença";
-      const catTag = cli.category_name ? ` · ${cli.category_name}` : "";
+      const catTag = billed.category_name ? ` · ${billed.category_name}` : "";
       const discTag =
-        effectiveClientDiscount(cli) > 0
-          ? ` · desc ${effectiveClientDiscount(cli)}%`
-          : "";
+        effectiveClientDiscount(billed) > 0 ? ` · desc ${effectiveClientDiscount(billed)}%` : "";
+      const subTag = substitute ? ` · no lugar de ${cli.full_name}` : "";
       const splitTag = splitDenominator > 1 ? ` · dividido/${splitDenominator}` : "";
       const hoursTag = realHours > 1 ? ` · ${realHours}h` : "";
       // Busca o usuário logado agora (não o do contexto, que pode estar
@@ -403,7 +466,7 @@ export function ScheduleAttendanceDialog({
       const { data: ins, error: payErr } = await supabase
         .from("payments")
         .insert({
-          client_id: cli.id,
+          client_id: billed.id,
           category_id: mensalistaCategoryId,
           amount,
           method: "outro",
@@ -414,7 +477,7 @@ export function ScheduleAttendanceDialog({
           received: false,
           to_account: true,
           account_direction: "debito",
-          notes: `Auto (mapa fixo) · ${courtShort(court)} · ${startTime.slice(0, 5)}–${endTime.slice(0, 5)}${hoursTag} · ${noteTag}${catTag}${discTag}${splitTag}`,
+          notes: `Auto (mapa fixo) · ${courtShort(court)} · ${startTime.slice(0, 5)}–${endTime.slice(0, 5)}${hoursTag} · ${noteTag}${subTag}${catTag}${discTag}${splitTag}`,
           recorded_by: freshUserData.user?.id ?? user?.id ?? null,
         })
         .select("id")
@@ -432,6 +495,7 @@ export function ScheduleAttendanceDialog({
       status,
       payment_id: paymentId,
       amount: isChargeable(status) ? amount : null,
+      substitute_client_id: substitute?.id ?? null,
       created_by: user?.id ?? null,
       updated_at: new Date().toISOString(),
     };
@@ -512,7 +576,9 @@ export function ScheduleAttendanceDialog({
           .eq("booking_id", movedBookingId)
           .eq("client_id", cli.id);
         if (partDelErr) {
-          toast.error(`Marcação salva, mas falhou tirar ${cli.full_name} da quadra: ${partDelErr.message}`);
+          toast.error(
+            `Marcação salva, mas falhou tirar ${cli.full_name} da quadra: ${partDelErr.message}`,
+          );
           return true;
         }
       }
@@ -531,7 +597,7 @@ export function ScheduleAttendanceDialog({
     if (isChargeable(status) && amount > 0) {
       const firstHour = (info.activeHours.length ? info.activeHours : [hour])[0]!;
       void offerWhatsAppPaymentNotification({
-        clientId: cli.id,
+        clientId: billed.id,
         amount,
         accountDirection: "debito",
         paidAt: new Date().toISOString(),
@@ -595,7 +661,14 @@ export function ScheduleAttendanceDialog({
     const batchOverrides = new Map(people.map((p) => [p.schedule.id, "came" as AttendanceStatus]));
     let allOk = true;
     for (const p of people) {
-      const ok = await upsertAttendanceCore(p, "came", batchOverrides);
+      // Quem já estava trocado por um substituto continua trocado.
+      const subId = getAttendance(p.schedule.id)?.substitute_client_id;
+      const ok = await upsertAttendanceCore(
+        p,
+        "came",
+        batchOverrides,
+        subId ? substituteInfoFor(subId) : null,
+      );
       if (!ok) allOk = false;
     }
     setBusy(false);
@@ -619,6 +692,82 @@ export function ScheduleAttendanceDialog({
       onSaved();
       onOpenChange(false);
       onSwapClient?.();
+    }
+  };
+
+  // "Trocar" numa linha de horário dividido: o fixo não veio e veio outra
+  // pessoa no lugar dele. Marca "Veio" no horário do fixo (a quadra continua
+  // dividida pelo mesmo número de pessoas, sem cancelar nem liberar nada) e
+  // gera o lançamento no nome de quem veio — o fixo não é cobrado.
+  const openSubstitute = (person: Person) => {
+    setSubTarget(person);
+    setSubClientId("");
+    setMode("substitute");
+    if (allClients.length || loadingClients) return;
+    setLoadingClients(true);
+    void (async () => {
+      type Row = {
+        id: string;
+        full_name: string;
+        category_id: string | null;
+        default_discount_percent: number | null;
+        active: boolean;
+        client_categories: { name: string } | { name: string }[] | null;
+      };
+      try {
+        const rows = await fetchAll<Row>(
+          "clients",
+          "id, full_name, category_id, default_discount_percent, active, client_categories(name)",
+        );
+        setAllClients(
+          rows
+            .filter((r) => r.active)
+            .sort((a, b) => a.full_name.localeCompare(b.full_name, "pt-BR"))
+            .map((r) => {
+              const cat = Array.isArray(r.client_categories)
+                ? r.client_categories[0]
+                : r.client_categories;
+              return {
+                id: r.id,
+                full_name: r.full_name,
+                category_id: r.category_id,
+                category_name: cat?.name ?? null,
+                default_discount_percent: r.default_discount_percent,
+              };
+            }),
+        );
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : "Falha ao carregar clientes.");
+      } finally {
+        setLoadingClients(false);
+      }
+    })();
+  };
+
+  const confirmSubstitute = async () => {
+    if (!subTarget) return;
+    const chosen = allClients.find((c) => c.id === subClientId);
+    if (!chosen) {
+      toast.error("Escolha quem veio no lugar.");
+      return;
+    }
+    if (people.some((p) => (p.client?.id ?? p.schedule.client_id) === chosen.id)) {
+      toast.error(`${chosen.full_name} já é fixo neste horário.`);
+      return;
+    }
+    const subst: ClientAttendanceInfo = {
+      id: chosen.id,
+      full_name: chosen.full_name,
+      default_discount_percent: chosen.default_discount_percent ?? null,
+      category_name: chosen.category_name ?? null,
+    };
+    setBusy(true);
+    const ok = await upsertAttendanceCore(subTarget, "came", undefined, subst);
+    setBusy(false);
+    if (ok) {
+      toast.success(`${chosen.full_name} registrado no lugar de ${personName(subTarget)}`);
+      onSaved();
+      onOpenChange(false);
     }
   };
 
@@ -875,18 +1024,31 @@ export function ScheduleAttendanceDialog({
                   const att = getAttendance(person.schedule.id);
                   const preview = previewFor(person, othersStatusesFor(person));
                   const info = hoursInfoFor(person.schedule);
+                  const substitute = att?.substitute_client_id
+                    ? substituteInfoFor(att.substitute_client_id)
+                    : null;
                   return (
                     <div key={person.schedule.id} className="rounded-md border p-2 space-y-1.5">
                       <div className="flex items-center justify-between gap-2">
-                        <div className="text-sm font-medium">{personName(person)}</div>
+                        <div
+                          className={`text-sm font-medium ${att?.substitute_client_id ? "line-through text-muted-foreground" : ""}`}
+                        >
+                          {personName(person)}
+                        </div>
                         {status && (
                           <span
-                            className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${statusBadgeClass(status)}`}
+                            className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${att?.substitute_client_id ? "bg-yellow-500 text-yellow-950" : statusBadgeClass(status)}`}
                           >
-                            {statusLabel(status)}
+                            {att?.substitute_client_id ? "Substituído" : statusLabel(status)}
                           </span>
                         )}
                       </div>
+                      {att?.substitute_client_id && (
+                        <div className="flex items-center gap-1 text-sm">
+                          <ArrowLeftRight className="h-3.5 w-3.5 text-yellow-600" />
+                          Veio no lugar: <strong>{substitute?.full_name ?? "carregando…"}</strong>
+                        </div>
+                      )}
                       {preview && (
                         <div className="text-xs text-muted-foreground">
                           Se marcar "Veio": <strong>{fmtBRL(preview.amount)}</strong>
@@ -898,6 +1060,9 @@ export function ScheduleAttendanceDialog({
                       {att?.amount != null && (
                         <div className="text-xs text-muted-foreground">
                           Lançamento: {fmtBRL(att.amount)}
+                          {att.substitute_client_id && substitute
+                            ? ` (na conta de ${substitute.full_name})`
+                            : ""}
                         </div>
                       )}
                       <div className="flex flex-wrap gap-1.5 pt-0.5">
@@ -932,6 +1097,17 @@ export function ScheduleAttendanceDialog({
                           }}
                         >
                           Cancelou
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={busy}
+                          onClick={() => openSubstitute(person)}
+                          className="bg-yellow-500 hover:bg-yellow-600 text-yellow-950"
+                          title="Não veio e veio outra pessoa no lugar"
+                        >
+                          <ArrowLeftRight className="h-3.5 w-3.5 mr-1" />
+                          Trocar
                         </Button>
                         {att && (
                           <Button
@@ -1005,6 +1181,57 @@ export function ScheduleAttendanceDialog({
                 </Button>
               </div>
             )
+          ) : mode === "substitute" && subTarget ? (
+            <div className="space-y-3 rounded-md border p-3">
+              <div className="text-sm font-medium">
+                Quem veio no lugar de {personName(subTarget)}?
+              </div>
+              {loadingClients ? (
+                <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                  <Loader2 className="h-4 w-4 animate-spin" /> Carregando clientes…
+                </div>
+              ) : (
+                <ClientCombobox
+                  clients={allClients}
+                  value={subClientId}
+                  onChange={setSubClientId}
+                  onClientCreated={(c) =>
+                    setAllClients((prev) =>
+                      prev.some((p) => p.id === c.id)
+                        ? prev
+                        : [...prev, c].sort((a, b) =>
+                            a.full_name.localeCompare(b.full_name, "pt-BR"),
+                          ),
+                    )
+                  }
+                  placeholder="Buscar cliente…"
+                />
+              )}
+              <div className="text-xs text-muted-foreground">
+                Só hoje. A locação continua dividida em {people.length}: quem veio no lugar é
+                marcado como "Veio" e paga a parte de {personName(subTarget)}, que não é cobrado.
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  disabled={busy || loadingClients || !subClientId}
+                  onClick={confirmSubstitute}
+                  className="bg-yellow-500 hover:bg-yellow-600 text-yellow-950"
+                >
+                  {busy && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+                  Confirmar troca
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => setMode("menu")}
+                >
+                  Voltar
+                </Button>
+              </div>
+            </div>
           ) : mode === "partial_cancel" ? (
             <div className="space-y-2 rounded-md border p-3">
               <div className="text-sm font-medium">
@@ -1053,8 +1280,8 @@ export function ScheduleAttendanceDialog({
               <div className="text-sm font-medium">Mover / trocar quadra (só hoje)</div>
               <div>
                 <Label className="text-xs">
-                  Nova quadra — vazia pra mover, ou de outro cliente do mesmo horário pra trocar
-                  com ele
+                  Nova quadra — vazia pra mover, ou de outro cliente do mesmo horário pra trocar com
+                  ele
                 </Label>
                 <Select value={String(moveCourt)} onValueChange={(v) => setMoveCourt(Number(v))}>
                   <SelectTrigger>
