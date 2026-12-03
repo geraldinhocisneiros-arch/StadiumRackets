@@ -123,7 +123,7 @@ export async function fetchCourtMapData(date: string): Promise<CourtMapData> {
   type Res = { data: unknown; error?: unknown };
   const empty: Res = { data: [], error: null };
 
-  const [partRes, excRes, attRes, payRes, dayNotesRes] = (await Promise.all([
+  const [partRes, excRes, attResRaw, payRes, dayNotesRes] = (await Promise.all([
     bookingIds.length
       ? supabase
           .from("court_booking_participants")
@@ -143,7 +143,7 @@ export async function fetchCourtMapData(date: string): Promise<CourtMapData> {
     scheduleIds.length
       ? supabase
           .from("client_schedule_attendance")
-          .select("id, client_schedule_id, attendance_date, status, payment_id, amount, substitute_client_id")
+          .select("id, client_schedule_id, attendance_date, status, payment_id, amount, substitute_client_id, substitute:clients!client_schedule_attendance_substitute_client_id_fkey(id, full_name)")
           .eq("attendance_date", date)
           .in("client_schedule_id", scheduleIds)
       : Promise.resolve(empty),
@@ -158,6 +158,18 @@ export async function fetchCourtMapData(date: string): Promise<CourtMapData> {
           .in("client_schedule_id", scheduleIds)
       : Promise.resolve(empty),
   ])) as Res[];
+
+  // Se a consulta com o nome do substituto falhar (ex.: relação ainda não
+  // reconhecida pela API), repete sem ele — o mapa não pode ficar sem as
+  // presenças do dia por causa de um nome.
+  let attRes = attResRaw!;
+  if (attRes.error && scheduleIds.length) {
+    attRes = (await supabase
+      .from("client_schedule_attendance")
+      .select("id, client_schedule_id, attendance_date, status, payment_id, amount, substitute_client_id")
+      .eq("attendance_date", date)
+      .in("client_schedule_id", scheduleIds)) as Res;
+  }
 
   const failed = [bRes, sRes, pRes, oRes, partRes, excRes, attRes, payRes].some(
     (r) => !!r.error,
@@ -212,7 +224,19 @@ export async function fetchCourtMapData(date: string): Promise<CourtMapData> {
     fixed,
     priceBands: (pRes.data ?? []) as unknown as PriceBand[],
     availOverrides: (oRes.data ?? []) as AvailabilityOverride[],
-    attendanceRows: (attRes.data ?? []) as AttendanceRow[],
+    attendanceRows: (
+      (attRes.data ?? []) as Array<
+        Omit<AttendanceRow, "substitute"> & {
+          substitute:
+            | { id: string; full_name: string }
+            | { id: string; full_name: string }[]
+            | null;
+        }
+      >
+    ).map((a) => ({
+      ...a,
+      substitute: Array.isArray(a.substitute) ? (a.substitute[0] ?? null) : a.substitute,
+    })),
     paidBookingIds: new Set(
       payRows.map((p) => p.booking_id).filter((id): id is string => !!id),
     ),
@@ -268,9 +292,18 @@ export function computeMovedFixedScheduleByBookingId(
 
 export function computeAttendanceByScheduleId(
   rows: AttendanceRow[],
-): Record<string, { status: string }> {
-  const map: Record<string, { status: string }> = {};
-  for (const a of rows) map[a.client_schedule_id] = { status: a.status };
+): Record<string, { status: string; substitute?: { id: string; full_name: string } | null }> {
+  const map: Record<
+    string,
+    { status: string; substitute?: { id: string; full_name: string } | null }
+  > = {};
+  for (const a of rows) {
+    map[a.client_schedule_id] = {
+      status: a.status,
+      // Só com o id gravado — evita mostrar um nome se a troca foi desfeita.
+      substitute: a.substitute_client_id ? (a.substitute ?? null) : null,
+    };
+  }
   return map;
 }
 

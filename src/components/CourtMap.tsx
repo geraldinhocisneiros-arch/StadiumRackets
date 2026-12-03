@@ -89,7 +89,11 @@ interface Props {
   // Categoria "Avulso": base do aviso acima e, no portal (includePromo),
   // do preço promocional de quem ainda não tem categoria.
   onlinePromoCategoryId?: string | null;
-  attendanceByScheduleId?: Record<string, { status: string }>; // selo de presença no slot fixo
+  // selo de presença no slot fixo (+ quem veio no lugar do fixo, se houve troca)
+  attendanceByScheduleId?: Record<
+    string,
+    { status: string; substitute?: { id: string; full_name: string } | null }
+  >;
   attendanceByBookingId?: Record<string, { status: string }>; // selo de presença em locações "movido do fixo"
   paidBookingIds?: Set<string>; // locações avulsas com pagamento lançado no caixa — selo "$"
   onlinePaidBookingIds?: Set<string>; // pagas online (Mercado Pago) — célula amarela
@@ -629,6 +633,9 @@ export function CourtMap({
               cancelled={!!cell.cancelledException}
               startHour={Math.floor(h)}
               siblings={cell.fixedSiblings ?? []}
+              substituteFor={(id) =>
+                hideOccupantDetails ? null : (attendanceByScheduleId?.[id]?.substitute ?? null)
+              }
             />
           ))}
         {cell.kind === "fixed" &&
@@ -1396,12 +1403,16 @@ function FixedLabel({
   span,
   cancelled,
   siblings = [],
+  substituteFor = () => null,
 }: {
   fixed: FixedSchedule;
   span: number;
   cancelled: boolean;
   startHour: number;
   siblings?: FixedSchedule[];
+  // Quem veio no lugar de um fixo hoje (horário dividido com troca), por
+  // client_schedule.id — mostra o substituto no lugar do nome do fixo.
+  substituteFor?: (scheduleId: string) => { id: string; full_name: string } | null;
 }) {
   const rangeLabel = `${hoursToLabel(timeToHours(fixed.start_time))}–${hoursToLabel(timeToHours(fixed.end_time))}`;
   if (fixed.class_id) {
@@ -1428,8 +1439,8 @@ function FixedLabel({
   }
   // Nome + último sobrenome (ex.: "Gabriela Souza Lima" → "Gabriela Lima"),
   // para diferenciar homônimos quando o horário é dividido.
-  const shortName = (s?: FixedSchedule) => {
-    const parts = s?.clients?.full_name?.trim().split(/\s+/).filter(Boolean) ?? [];
+  const shortNameOf = (fullName?: string | null) => {
+    const parts = fullName?.trim().split(/\s+/).filter(Boolean) ?? [];
     if (parts.length === 0) return "Cliente";
     if (parts.length === 1) return parts[0];
     const last = parts[parts.length - 1];
@@ -1438,9 +1449,33 @@ function FixedLabel({
     if (isSuffix && parts.length > 2) return `${parts[0]} ${parts[parts.length - 2]} ${last}`;
     return `${parts[0]} ${last}`;
   };
-  const primaryName = fixed.clients?.full_name ?? "Fixo";
-  const primaryClientId = fixed.clients?.id ?? fixed.client_id ?? null;
   const showSiblings = siblings.length > 0;
+  // Nome de uma pessoa do slot: o substituto (com ⇄) se alguém veio no
+  // lugar do fixo hoje, senão o próprio fixo.
+  const personLabel = (s: FixedSchedule, short: boolean) => {
+    const sub = substituteFor(s.id);
+    const fixedName = s.clients?.full_name ?? "Fixo";
+    if (sub) {
+      return (
+        <span title={`${sub.full_name} no lugar de ${fixedName}`}>
+          <span className="font-semibold text-yellow-700 dark:text-yellow-300">⇄ </span>
+          <ClientLink clientId={sub.id}>
+            {short ? shortNameOf(sub.full_name) : sub.full_name}
+          </ClientLink>
+        </span>
+      );
+    }
+    return (
+      <ClientLink clientId={s.clients?.id ?? s.client_id ?? null}>
+        {short ? shortNameOf(fixedName) : fixedName}
+      </ClientLink>
+    );
+  };
+  const titleName = (s: FixedSchedule) => {
+    const sub = substituteFor(s.id);
+    const fixedName = s.clients?.full_name ?? "";
+    return sub ? `${sub.full_name} (no lugar de ${fixedName})` : fixedName;
+  };
   return (
     <div className="leading-tight">
       <div
@@ -1450,20 +1485,18 @@ function FixedLabel({
         )}
         title={
           showSiblings
-            ? [primaryName, ...siblings.map((s) => s.clients?.full_name ?? "")].join(", ")
-            : undefined
+            ? [fixed, ...siblings].map(titleName).join(", ")
+            : substituteFor(fixed.id)
+              ? titleName(fixed)
+              : undefined
         }
       >
-        <ClientLink clientId={primaryClientId}>
-          {showSiblings ? shortName(fixed) : primaryName}
-        </ClientLink>
+        {personLabel(fixed, showSiblings)}
         {showSiblings &&
           siblings.map((s, idx) => (
             <span key={`${s.id}-${idx}`}>
               {" + "}
-              <ClientLink clientId={s.clients?.id ?? s.client_id ?? null}>
-                {shortName(s)}
-              </ClientLink>
+              {personLabel(s, true)}
             </span>
           ))}
       </div>

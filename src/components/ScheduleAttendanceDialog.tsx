@@ -66,6 +66,8 @@ export interface AttendanceRow {
   // fixos não veio e veio outra pessoa). A presença fica "Veio" no fixo —
   // pra divisão da quadra continuar a mesma — mas a cobrança vai pra ele.
   substitute_client_id?: string | null;
+  // Nome de quem veio no lugar (vem junto na consulta do mapa).
+  substitute?: { id: string; full_name: string } | null;
 }
 
 export interface ClientAttendanceInfo {
