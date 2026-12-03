@@ -15,6 +15,7 @@ import {
   createPortalSignupToken,
 } from "@/lib/portal.functions";
 import { Link2 } from "lucide-react";
+import { publicSiteOrigin } from "@/lib/portal-origin";
 
 import {
   buildWhatsAppUrl,
@@ -60,7 +61,7 @@ export function ClientPortalAccess({ clientId, clientName, clientEmail, clientPh
     refresh();
   }, [clientId]);
 
-  const portalUrl = typeof window !== "undefined" ? `${window.location.origin}/portal/login` : "/portal/login";
+  const portalUrl = typeof window !== "undefined" ? `${publicSiteOrigin()}/cliente` : "/cliente";
 
   const waMessage = (email: string, password: string) =>
     `Olá ${clientName}! Liberamos seu acesso ao portal do Stadium Rackets, onde você acompanha em tempo real seu extrato e mensalidades.\n\n` +
@@ -128,7 +129,7 @@ export function ClientPortalAccess({ clientId, clientName, clientEmail, clientPh
       <CardContent className="space-y-4">
         <p className="text-sm text-muted-foreground">
           Acesso para o cliente acompanhar em tempo real o extrato e as mensalidades dele no portal{" "}
-          <code className="text-xs">/portal</code>.
+          <code className="text-xs">/cliente</code>.
         </p>
 
         {hasAccess ? (
@@ -180,7 +181,7 @@ export function ClientPortalAccess({ clientId, clientName, clientEmail, clientPh
                     setBusy(true);
                     try {
                       const r = await createToken({ data: { clientId } });
-                      const url = `${window.location.origin}/portal/cadastro/${r.token}`;
+                      const url = `${publicSiteOrigin()}/portal/cadastro/${r.token}`;
                       setSignupLink(url);
                       toast.success("Link gerado");
                     } catch (e: any) {

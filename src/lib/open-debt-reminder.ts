@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
-import { fmtBRL } from "@/lib/format";
+import { fmtBRL, todayISO } from "@/lib/format";
+import { isBeforeMensalidadeDueDay, mensalidadeDueReminderText } from "@/lib/mensalidade";
 import { addDaysISO, findFixedExceptionForHour, timeToHours, courtShort } from "@/lib/court-map";
 import { fetchCourtMapData } from "@/lib/court-map-data";
 import {
@@ -8,6 +9,7 @@ import {
   fetchOpenDebtByClient,
   fetchOpenDebtItems,
   formatOpenDebtItems,
+  isMensalidade,
 } from "@/lib/open-debt";
 import { buildWhatsAppUrl, normalizePhoneForWhatsApp } from "@/lib/whatsapp";
 
@@ -109,16 +111,27 @@ async function buildD1Message(params: {
 
   const items = await fetchOpenDebtItems(params.clientId);
   const lines = formatOpenDebtItems(items, params.debt);
-  const quem = dependentFirstName ? `${dependentFirstName} tem` : "você tem";
-  const quemVem = dependentFirstName ? `${dependentFirstName} vier` : "vier";
+  // Até o dia 10, se tudo o que está em aberto é a mensalidade do mês, vai
+  // o lembrete de vencimento da mensalidade (ela ainda está no prazo).
+  const monthStart = todayISO().slice(0, 8) + "01";
+  const onlyCurrentMensalidade =
+    items.length > 0 && items.every((it) => isMensalidade(it) && it.entry_date >= monthStart);
+  if (onlyCurrentMensalidade && isBeforeMensalidadeDueDay()) {
+    return {
+      url: buildWhatsAppUrl(phone, mensalidadeDueReminderText(params.debt)),
+      recipientName: recipientFirstName,
+    };
+  }
+
+  const deQuem = dependentFirstName ? ` da conta de ${dependentFirstName}` : "";
   const message =
-    `Olá, ${recipientFirstName}! Tudo bem? Passando pra lembrar que ${quem} um saldo em aberto de *${fmtBRL(params.debt)}* aqui no clube` +
+    `Oi, ${recipientFirstName}! Tudo bem? 😊 Aqui é da Stadium Rackets.\n\n` +
+    `Passando rapidinho só pra lembrar do valor de *${fmtBRL(params.debt)}*${deQuem}` +
     (lines.length ? `, referente a:\n${lines.join("\n")}` : ".") +
     (CLUB_PIX_KEY
-      ? `\n\nQuando ${quemVem} jogar amanhã, passe na recepção pra atualizar, ou se preferir, já pode fazer o Pix:\n` +
-        `${pixLine()}\n` +
-        `Depois é só mandar o comprovante aqui. Obrigado e bom jogo!`
-      : `\n\nQuando ${quemVem} jogar amanhã, passe na recepção pra atualizar. Obrigado e bom jogo!`);
+      ? `\n\nSe preferir, pode fazer o Pix:\n${pixLine()}e mandar o comprovante por aqui.`
+      : "") +
+    `\n\nObrigado e bom jogo! 🎾`;
   return { url: buildWhatsAppUrl(phone, message), recipientName: recipientFirstName };
 }
 

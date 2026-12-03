@@ -458,6 +458,7 @@ export type Database = {
           id: string
           is_demo: boolean
           name: string
+          stock_item_id: string | null
           updated_at: string
         }
         Insert: {
@@ -471,6 +472,7 @@ export type Database = {
           id?: string
           is_demo?: boolean
           name: string
+          stock_item_id?: string | null
           updated_at?: string
         }
         Update: {
@@ -484,6 +486,7 @@ export type Database = {
           id?: string
           is_demo?: boolean
           name?: string
+          stock_item_id?: string | null
           updated_at?: string
         }
         Relationships: []
@@ -697,6 +700,8 @@ export type Database = {
       }
       client_schedules: {
         Row: {
+          class_id: string | null
+          class_monthly_amount: number | null
           client_id: string
           court: number | null
           created_at: string
@@ -713,6 +718,8 @@ export type Database = {
           weekday: number
         }
         Insert: {
+          class_id?: string | null
+          class_monthly_amount?: number | null
           client_id: string
           court?: number | null
           created_at?: string
@@ -729,6 +736,8 @@ export type Database = {
           weekday: number
         }
         Update: {
+          class_id?: string | null
+          class_monthly_amount?: number | null
           client_id?: string
           court?: number | null
           created_at?: string
@@ -745,6 +754,13 @@ export type Database = {
           weekday?: number
         }
         Relationships: [
+          {
+            foreignKeyName: "client_schedules_class_id_fkey"
+            columns: ["class_id"]
+            isOneToOne: false
+            referencedRelation: "pickleball_classes"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "client_schedules_client_id_fkey"
             columns: ["client_id"]
@@ -858,6 +874,7 @@ export type Database = {
           birth_month: number | null
           category_id: string | null
           created_at: string
+          court_fee_exempt: boolean
           custom_amount: number | null
           default_discount_percent: number
           due_day: number | null
@@ -867,6 +884,7 @@ export type Database = {
           id: string
           is_demo: boolean
           is_gympass: boolean
+          kids_avulso: boolean
           linked_teacher_id: string | null
           notes: string | null
           phone: string | null
@@ -885,6 +903,7 @@ export type Database = {
           birth_month?: number | null
           category_id?: string | null
           created_at?: string
+          court_fee_exempt?: boolean
           custom_amount?: number | null
           default_discount_percent?: number
           due_day?: number | null
@@ -894,6 +913,7 @@ export type Database = {
           id?: string
           is_demo?: boolean
           is_gympass?: boolean
+          kids_avulso?: boolean
           linked_teacher_id?: string | null
           notes?: string | null
           phone?: string | null
@@ -912,6 +932,7 @@ export type Database = {
           birth_month?: number | null
           category_id?: string | null
           created_at?: string
+          court_fee_exempt?: boolean
           custom_amount?: number | null
           default_discount_percent?: number
           due_day?: number | null
@@ -921,6 +942,7 @@ export type Database = {
           id?: string
           is_demo?: boolean
           is_gympass?: boolean
+          kids_avulso?: boolean
           linked_teacher_id?: string | null
           notes?: string | null
           phone?: string | null
@@ -2060,6 +2082,7 @@ export type Database = {
           quantity: number
           received: boolean
           recorded_by: string | null
+          reference_month: string | null
           start_time: string | null
           to_account: boolean
           updated_at: string | null
@@ -2087,6 +2110,7 @@ export type Database = {
           quantity?: number
           received?: boolean
           recorded_by?: string | null
+          reference_month?: string | null
           start_time?: string | null
           to_account?: boolean
           updated_at?: string | null
@@ -2114,6 +2138,7 @@ export type Database = {
           quantity?: number
           received?: boolean
           recorded_by?: string | null
+          reference_month?: string | null
           start_time?: string | null
           to_account?: boolean
           updated_at?: string | null
@@ -2230,6 +2255,233 @@ export type Database = {
           user_id?: string
         }
         Relationships: []
+      }
+      pickleball_play_usage: {
+        Row: {
+          booking_id: string
+          client_id: string
+          created_at: string
+          created_by: string | null
+          id: string
+          reference_month: string
+        }
+        Insert: {
+          booking_id: string
+          client_id: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          reference_month: string
+        }
+        Update: {
+          booking_id?: string
+          client_id?: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          reference_month?: string
+        }
+        Relationships: []
+      }
+      class_drop_ins: {
+        Row: {
+          account_entry_id: string | null
+          amount: number
+          class_date: string
+          class_id: string
+          client_id: string
+          created_at: string
+          created_by: string | null
+          id: string
+        }
+        Insert: {
+          account_entry_id?: string | null
+          amount: number
+          class_date: string
+          class_id: string
+          client_id: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+        }
+        Update: {
+          account_entry_id?: string | null
+          amount?: number
+          class_date?: string
+          class_id?: string
+          client_id?: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "class_drop_ins_class_id_fkey"
+            columns: ["class_id"]
+            isOneToOne: false
+            referencedRelation: "pickleball_classes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "class_drop_ins_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      pickleball_class_makeups: {
+        Row: {
+          class_date: string
+          class_id: string
+          client_id: string
+          created_at: string
+          created_by: string | null
+          id: string
+        }
+        Insert: {
+          class_date: string
+          class_id: string
+          client_id: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+        }
+        Update: {
+          class_date?: string
+          class_id?: string
+          client_id?: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pickleball_class_makeups_class_id_fkey"
+            columns: ["class_id"]
+            isOneToOne: false
+            referencedRelation: "pickleball_classes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "pickleball_class_makeups_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      pickleball_class_billing: {
+        Row: {
+          account_entry_id: string | null
+          amount: number
+          client_id: string
+          created_at: string
+          created_by: string | null
+          id: string
+          reference_month: string
+        }
+        Insert: {
+          account_entry_id?: string | null
+          amount: number
+          client_id: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          reference_month: string
+        }
+        Update: {
+          account_entry_id?: string | null
+          amount?: number
+          client_id?: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          reference_month?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pickleball_class_billing_account_entry_id_fkey"
+            columns: ["account_entry_id"]
+            isOneToOne: false
+            referencedRelation: "account_entries"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "pickleball_class_billing_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      pickleball_classes: {
+        Row: {
+          capacity: number | null
+          court: number
+          created_at: string
+          created_by: string | null
+          end_time: string
+          group_id: string | null
+          id: string
+          name: string
+          notes: string | null
+          program: string
+          start_time: string
+          teacher_id: string | null
+          updated_at: string
+          valid_from: string | null
+          valid_until: string | null
+          weekday: number
+        }
+        Insert: {
+          capacity?: number | null
+          court: number
+          created_at?: string
+          created_by?: string | null
+          end_time: string
+          group_id?: string | null
+          id?: string
+          name: string
+          notes?: string | null
+          program?: string
+          start_time: string
+          teacher_id?: string | null
+          updated_at?: string
+          valid_from?: string | null
+          valid_until?: string | null
+          weekday: number
+        }
+        Update: {
+          capacity?: number | null
+          court?: number
+          created_at?: string
+          created_by?: string | null
+          end_time?: string
+          group_id?: string | null
+          id?: string
+          name?: string
+          notes?: string | null
+          program?: string
+          start_time?: string
+          teacher_id?: string | null
+          updated_at?: string
+          valid_from?: string | null
+          valid_until?: string | null
+          weekday?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pickleball_classes_teacher_id_fkey"
+            columns: ["teacher_id"]
+            isOneToOne: false
+            referencedRelation: "teachers"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       portal_signup_tokens: {
         Row: {
@@ -2414,6 +2666,7 @@ export type Database = {
           id: string
           is_demo: boolean
           name: string
+          price: number
           updated_at: string
         }
         Insert: {
@@ -2422,6 +2675,7 @@ export type Database = {
           id?: string
           is_demo?: boolean
           name: string
+          price?: number
           updated_at?: string
         }
         Update: {
@@ -2430,6 +2684,7 @@ export type Database = {
           id?: string
           is_demo?: boolean
           name?: string
+          price?: number
           updated_at?: string
         }
         Relationships: []
@@ -2716,9 +2971,55 @@ export type Database = {
           },
         ]
       }
+      tennis_school_billing: {
+        Row: {
+          account_entry_id: string | null
+          amount: number
+          client_id: string
+          created_at: string
+          created_by: string | null
+          id: string
+          reference_month: string
+        }
+        Insert: {
+          account_entry_id?: string | null
+          amount: number
+          client_id: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          reference_month: string
+        }
+        Update: {
+          account_entry_id?: string | null
+          amount?: number
+          client_id?: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          reference_month?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tennis_school_billing_account_entry_id_fkey"
+            columns: ["account_entry_id"]
+            isOneToOne: false
+            referencedRelation: "account_entries"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "tennis_school_billing_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       teachers: {
         Row: {
           active: boolean
+          can_cancel_any_tennis: boolean
           created_at: string
           id: string
           is_demo: boolean
@@ -2729,6 +3030,7 @@ export type Database = {
         }
         Insert: {
           active?: boolean
+          can_cancel_any_tennis?: boolean
           created_at?: string
           id?: string
           is_demo?: boolean
@@ -2739,6 +3041,7 @@ export type Database = {
         }
         Update: {
           active?: boolean
+          can_cancel_any_tennis?: boolean
           created_at?: string
           id?: string
           is_demo?: boolean
@@ -2979,6 +3282,33 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      _is_class_staff: { Args: { _uid: string }; Returns: boolean }
+      _is_whatsapp_staff: { Args: { _uid: string }; Returns: boolean }
+      _materialize_swapped_fixed: {
+        Args: {
+          _date: string
+          _from_court: number
+          _ids: string[]
+          _mirror_client: string
+          _mirror_start: string
+          _to_court: number
+        }
+        Returns: undefined
+      }
+      _pickleball_fee_description: { Args: { _month: string }; Returns: string }
+      _whatsapp_destinatarios: {
+        Args: {
+          _categoria_ids: string[]
+          _professores: boolean
+          _sem_categoria: boolean
+        }
+        Returns: {
+          client_id: string
+          nome: string
+          teacher_id: string
+          telefone: string
+        }[]
+      }
       admin_save_client_schedule: {
         Args: {
           _client_id: string
@@ -3441,6 +3771,156 @@ export type Database = {
       payment_stock_item_name: {
         Args: { _category_id: string; _client_id: string }
         Returns: string
+      }
+      pickleball_class_add_makeup: {
+        Args: { _class_id: string; _client_id: string; _date: string }
+        Returns: string
+      }
+      pickleball_class_mark_attendance: {
+        Args: { _date: string; _schedule_id: string; _status: string | null }
+        Returns: string | null
+      }
+      pickleball_class_remove_makeup: { Args: { _id: string }; Returns: undefined }
+      class_add_drop_in: {
+        Args: {
+          _amount?: number
+          _class_id: string
+          _client_id: string
+          _date: string
+          _mark_avulso?: boolean
+        }
+        Returns: string
+      }
+      class_group_add_member: {
+        Args: { _class_ids: string[]; _client_id: string; _start?: string }
+        Returns: number
+      }
+      class_group_save: {
+        Args: {
+          _capacity: number
+          _court: number
+          _end: string
+          _group_id: string
+          _name: string
+          _notes: string
+          _program?: string
+          _start: string
+          _teacher_id: string
+          _valid_from: string
+          _valid_until: string
+          _weekdays: number[]
+        }
+        Returns: string
+      }
+      class_remove_drop_in: { Args: { _id: string }; Returns: undefined }
+      kids_set_avulso: {
+        Args: { _avulso: boolean; _client_id: string }
+        Returns: undefined
+      }
+      client_class_history: {
+        Args: { _client_id: string; _from: string; _to: string }
+        Returns: {
+          amount: number | null
+          class_date: string
+          class_id: string
+          class_name: string
+          end_time: string
+          kind: string
+          program: string
+          start_time: string
+          status: string | null
+        }[]
+      }
+      pickleball_makeup_balance: {
+        Args: { _client_ids: string[]; _program?: string }
+        Returns: {
+          available: number
+          client_id: string
+          earned: number
+          used: number
+        }[]
+      }
+      pickleball_class_add_member: {
+        Args: {
+          _class_id: string
+          _client_id: string
+          _monthly_amount?: number
+          _start?: string
+        }
+        Returns: string
+      }
+      pickleball_play_balance: {
+        Args: { _client_ids: string[]; _month: string }
+        Returns: {
+          client_id: string
+          plays_total: number
+          plays_used: number
+        }[]
+      }
+      pickleball_class_fee_preview: {
+        Args: { _month: string }
+        Returns: {
+          amount: number
+          classes: string
+          client_id: string
+          from_category: boolean
+          full_name: string
+          status: string
+        }[]
+      }
+      tennis_school_fee_preview: {
+        Args: { _month: string }
+        Returns: {
+          amount: number
+          classes: string
+          client_id: string
+          from_category: boolean
+          full_name: string
+          status: string
+        }[]
+      }
+      tennis_school_generate_fees: {
+        Args: { _month: string }
+        Returns: {
+          generated: number
+          total: number
+        }[]
+      }
+      pickleball_class_end: {
+        Args: { _class_id: string }
+        Returns: string
+      }
+      pickleball_class_generate_fees: {
+        Args: { _month: string }
+        Returns: {
+          generated: number
+          total: number
+        }[]
+      }
+      pickleball_class_remove_member: {
+        Args: { _end_date?: string; _schedule_id: string }
+        Returns: undefined
+      }
+      pickleball_class_save: {
+        Args: {
+          _capacity: number
+          _court: number
+          _end: string
+          _id: string
+          _name: string
+          _notes: string
+          _program?: string
+          _start: string
+          _teacher_id: string
+          _valid_from: string
+          _valid_until: string
+          _weekday: number
+        }
+        Returns: string
+      }
+      pickleball_class_set_member_amount: {
+        Args: { _monthly_amount: number; _schedule_id: string }
+        Returns: undefined
       }
       portal_can_view_client: { Args: { _client_id: string }; Returns: boolean }
       portal_cancel_booking: {

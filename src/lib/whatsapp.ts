@@ -1,6 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { fmtBRL, fmtDate } from "@/lib/format";
+import { longMonthRef, mensalidadeDueReminderText } from "@/lib/mensalidade";
 import { buildOpenDebtReminder } from "@/lib/open-debt";
 import { courtLongLabel, courtShort } from "@/lib/court-map";
 
@@ -14,9 +15,21 @@ export function normalizePhoneForWhatsApp(phone: string | null | undefined): str
   return digits;
 }
 
-/** Monta a URL wa.me com mensagem pré-preenchida. */
+/** Celular/tablet: lá o wa.me abre o app do WhatsApp, que trata emoji direito. */
+function isMobileDevice(): boolean {
+  if (typeof navigator === "undefined") return false;
+  return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+}
+
+/**
+ * Monta o link do WhatsApp com mensagem pré-preenchida. No computador abre
+ * direto o WhatsApp Web: pelo wa.me o link podia cair no WhatsApp Desktop,
+ * que trocava os emojis da mensagem por "�".
+ */
 export function buildWhatsAppUrl(phone: string, message: string): string {
-  return `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
+  const text = encodeURIComponent(message);
+  if (isMobileDevice()) return `https://wa.me/${phone}?text=${text}`;
+  return `https://web.whatsapp.com/send?phone=${phone}&text=${text}`;
 }
 
 /**
@@ -101,53 +114,30 @@ interface NotifyParams {
   startTime?: string | null;
   /** Nome da categoria do pagamento (ex: estorno). */
   categoryName?: string | null;
+  /** Se o pagamento já foi recebido (pagamento direto, fora da conta corrente). */
+  received?: boolean | null;
+  /** Mês da mensalidade da escolinha ("2026-11-01"). */
+  referenceMonth?: string | null;
+}
+
+function normCat(name: string | null | undefined): string {
+  return (name ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
 }
 
 /**
- * Soma o valor de TODOS os lançamentos do cliente no mesmo dia e no mesmo horário de início.
- * Retorna { total, count } — count = quantos lançamentos foram considerados.
+ * "Escolinha Tenis" → "Escolinha de Tênis", "Escolinha Pickleball" →
+ * "Escolinha de Pickleball". Null se a categoria não for de escolinha.
  */
-async function getCombinedAmountForSlot(
-  clientId: string,
-  paidAt: string,
-  startTime: string,
-): Promise<{ total: number; count: number }> {
-  const day = new Date(paidAt);
-  if (Number.isNaN(day.getTime())) return { total: 0, count: 0 };
-  const startOfDay = new Date(
-    day.getFullYear(),
-    day.getMonth(),
-    day.getDate(),
-    0,
-    0,
-    0,
-    0,
-  ).toISOString();
-  const endOfDay = new Date(
-    day.getFullYear(),
-    day.getMonth(),
-    day.getDate() + 1,
-    0,
-    0,
-    0,
-    0,
-  ).toISOString();
-  const normalizedStart = startTime.length === 5 ? `${startTime}:00` : startTime;
-
-  const { data } = await supabase
-    .from("payments")
-    .select("amount, start_time")
-    .eq("client_id", clientId)
-    .gte("paid_at", startOfDay)
-    .lt("paid_at", endOfDay);
-
-  const rows = (data ?? []).filter((r) => {
-    if (!r.start_time) return false;
-    const s = r.start_time.length === 5 ? `${r.start_time}:00` : r.start_time;
-    return s === normalizedStart;
-  });
-  const total = rows.reduce((s, r) => s + Number(r.amount || 0), 0);
-  return { total, count: rows.length };
+export function escolinhaLabel(categoryName: string | null | undefined): string | null {
+  const n = normCat(categoryName);
+  if (!n.startsWith("escolinha")) return null;
+  if (n.includes("tenis")) return "Escolinha de Tênis";
+  if (n.includes("pickle")) return "Escolinha de Pickleball";
+  return "Escolinha";
 }
 
 interface FamilyMember {
@@ -206,7 +196,7 @@ async function getFamilyBalances(
 function formatFamilyBlock(members: FamilyMember[], title: string): string {
   const total = members.reduce((s, m) => s + m.balance, 0);
   let header: string;
-  if (total < 0) header = `*${title}: NEGATIVO EM ${fmtBRL(Math.abs(total))}*`;
+  if (total < 0) header = `*${title}: ${fmtBRL(Math.abs(total))} pra acertar*`;
   else if (total > 0) header = `*${title}: ${fmtBRL(total)} (positivo)*`;
   else header = `*${title}: zerado*`;
 
@@ -229,11 +219,20 @@ async function buildNotificationMessage(params: NotifyParams): Promise<
     }
   | { error: string }
 > {
-  const { clientId, amount, accountDirection, paidAt, startTime, categoryName } = params;
+  const {
+    clientId,
+    amount,
+    accountDirection,
+    paidAt,
+    startTime,
+    categoryName,
+    received,
+    referenceMonth,
+  } = params;
 
   const { data: client } = await supabase
     .from("clients")
-    .select("full_name, phone, financial_responsible")
+    .select("full_name, phone, financial_responsible, client_categories(name)")
     .eq("id", clientId)
     .maybeSingle();
 
@@ -266,19 +265,31 @@ async function buildNotificationMessage(params: NotifyParams): Promise<
   const phone = normalizePhoneForWhatsApp(recipientPhone);
   if (!phone) return { error: "Cliente sem telefone cadastrado." };
 
-  // Se temos paidAt + startTime, combina lançamentos do mesmo slot.
-  let displayAmount = amount;
-  let combinedCount = 1;
-  if (paidAt && startTime) {
-    const { total, count } = await getCombinedAmountForSlot(clientId, paidAt, startTime);
-    if (count > 1 && total > 0) {
-      displayAmount = total;
-      combinedCount = count;
-    }
-  }
+  // A mensagem fala só do lançamento que acabou de ser feito. Antes somava
+  // tudo do cliente no mesmo dia/horário (débito + crédito, outra quadra,
+  // luz...) e o cliente recebia um valor misturado. O saldo abaixo já
+  // mostra a situação completa da conta.
+  const displayAmount = amount;
 
+  // Mensalidade de escolinha: lançamento na categoria Escolinha, ou cliente
+  // de escolinha com lançamento "Mensalista" (ou sem categoria) que não é
+  // de quadra — é assim que a recepção lança a mensalidade dos alunos.
+  const clientCatName =
+    (client as { client_categories?: { name: string } | null }).client_categories?.name ?? null;
+  const payCat = normCat(categoryName);
+  const escolinha =
+    escolinhaLabel(categoryName) ??
+    ((payCat === "" || payCat === "mensalista") && !startTime
+      ? escolinhaLabel(clientCatName)
+      : null);
+
+  // Mensalidade paga direto (sem passar pela conta) é recibo: sem saldo.
+  // Se passou pela conta (débito da mensalidade gerado em Turmas e o
+  // pagamento como crédito), o saldo mostra se o mês ficou quitado.
   let saldoBlock: string;
-  if (responsibleId && responsibleFullName) {
+  if (escolinha && !accountDirection) {
+    saldoBlock = "";
+  } else if (responsibleId && responsibleFullName) {
     const family = await getFamilyBalances(responsibleId, responsibleFullName);
     saldoBlock = formatFamilyBlock(
       family,
@@ -291,9 +302,9 @@ async function buildNotificationMessage(params: NotifyParams): Promise<
     const balance = Number(balanceData ?? 0);
     saldoBlock =
       balance < 0
-        ? `*Saldo NEGATIVO EM: ${fmtBRL(Math.abs(balance))}*`
+        ? `*Valor pra acertar: ${fmtBRL(Math.abs(balance))}*`
         : balance > 0
-          ? `*Saldo positivo: ${fmtBRL(balance)}*`
+          ? `*Crédito disponível: ${fmtBRL(balance)}*`
           : "*Saldo zerado*";
   }
 
@@ -302,15 +313,7 @@ async function buildNotificationMessage(params: NotifyParams): Promise<
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .trim();
-  const isEstorno = catNorm === "estorno";
-
-  const tipo = isEstorno
-    ? "estorno"
-    : accountDirection === "credito"
-      ? "crédito"
-      : accountDirection === "debito"
-        ? "débito"
-        : "lançamento";
+  const isEstorno = catNorm === "estorno" && !escolinha;
 
   const contaRef = dependentFirstName ? `na conta de ${dependentFirstName}` : "na sua conta";
 
@@ -332,28 +335,59 @@ async function buildNotificationMessage(params: NotifyParams): Promise<
           minute: "2-digit",
           timeZone: "America/Recife",
         }).format(d);
-      quandoLinha = `*Data:* ${dia} às *${hora}*`;
+      if (!escolinha) quandoLinha = `📅 ${dia} às ${hora}`;
     }
   }
 
-  const linhaLancamento =
-    combinedCount > 1
-      ? `Realizamos ${combinedCount} ${tipo}s totalizando *${fmtBRL(displayAmount)}* ${contaRef} referentes à utilização da quadra.`
-      : `Realizamos o ${tipo} de *${fmtBRL(displayAmount)}* ${contaRef} referente à utilização da quadra.`;
+  const intro = `Oi, ${recipientFirstName}! Tudo bem? 😊 Aqui é da Stadium Rackets.`;
 
-  const intro = dependentFirstName
-    ? `Olá ${recipientFirstName}! Stadium Rackets.\n\n*Esta mensagem é referente ao seu dependente ${dependentFirstName}* (não à sua conta pessoal).`
-    : `Olá ${recipientFirstName}! Stadium Rackets.`;
+  // Mensalidade da escolinha: é gerada no dia 1º, mas cada aluno tem o seu
+  // dia de vencimento — então a mensagem é um lembrete da mensalidade do
+  // mês (sem dia), nunca "em aberto", e não leva o lembrete de saldo devedor.
+  if (escolinha) {
+    const doAluno = dependentFirstName ? ` de ${dependentFirstName}` : "";
+    const mes = referenceMonth ? ` de ${longMonthRef(referenceMonth).split("/")[0]}` : "";
+    const mensalidade = `mensalidade${mes} da *${escolinha}*${doAluno}`;
+    const isPagamento =
+      accountDirection === "credito" || (accountDirection !== "debito" && received !== false);
+    // Lembrete da mensalidade: texto fixo definido pela gerência — o
+    // vencimento das escolinhas é sempre no dia 10.
+    const message = isPagamento
+      ? `${intro}\n\n` +
+        `Recebemos o pagamento da ${mensalidade}, no valor de *${fmtBRL(displayAmount)}*. Muito obrigado! 🙌` +
+        (saldoBlock ? `\n\n${saldoBlock}` : "") +
+        `\n\nQualquer dúvida, estamos por aqui. Boas aulas! 🎾`
+      : mensalidadeDueReminderText(displayAmount);
+    return { url: buildWhatsAppUrl(phone, message), firstName: recipientFirstName };
+  }
+
+  const linhaLancamento = isEstorno
+    ? `Fizemos um estorno de *${fmtBRL(displayAmount)}* ${contaRef}.`
+    : accountDirection === "credito"
+      ? `Recebemos seu pagamento de *${fmtBRL(displayAmount)}* e já está ${contaRef}. Obrigado! 🙌`
+      : `Passando só pra te deixar por dentro: anotamos *${fmtBRL(displayAmount)}* ${contaRef} pelo uso da quadra.`;
+
+  const sobreDependente = dependentFirstName
+    ? `\n\nEssa mensagem é sobre a conta de *${dependentFirstName}*.`
+    : "";
 
   const debtReminder = await buildOpenDebtReminder(clientId, dependentFirstName);
 
+  // Quando já vai o lembrete do saldo em aberto (com o mesmo valor e os
+  // lançamentos), o bloco de saldo só repetiria a cobrança — fica de fora
+  // na conta individual. Na conta familiar ele mostra o detalhe por pessoa.
+  if (debtReminder && !responsibleId) saldoBlock = "";
+
+  // A mensagem do lançamento NÃO confirma reserva: a confirmação vai em
+  // mensagem separada (offerBookingReservedNotification). As duas juntas
+  // confundiam o cliente.
   const message =
-    `${intro}\n\n` +
+    `${intro}${sobreDependente}\n\n` +
     `${linhaLancamento}\n` +
     (quandoLinha ? `${quandoLinha}\n` : "") +
-    `\n${saldoBlock}\n\n` +
+    (saldoBlock ? `\n${saldoBlock}\n\n` : "\n") +
     (debtReminder ? `${debtReminder}\n\n` : "") +
-    `Qualquer dúvida estamos à disposição. Obrigado!`;
+    `Qualquer coisa, estamos por aqui. Bom jogo! 🎾`;
 
   return { url: buildWhatsAppUrl(phone, message), firstName: recipientFirstName };
 }
@@ -377,7 +411,7 @@ export async function offerWhatsAppPaymentNotification(
   toast.success(`Avisar ${firstName} no WhatsApp?`, {
     id: `wa-${params.clientId}-${Date.now()}`,
     description: "Clique para enviar a mensagem com o saldo atualizado.",
-    duration: 10000,
+    duration: Infinity, // fica até clicar em Enviar ou fechar no X
     action: {
       label: "Enviar WhatsApp",
       onClick: () => {
@@ -446,8 +480,15 @@ export async function sendOverdueBalanceReminder(clientId: string) {
       family,
       `Saldo em aberto consolidado (${family[0].firstName} + dependentes)`,
     );
-    const intro = `Olá ${recipientFirstName}! Stadium Rackets.\n\nSegue atualização da conta familiar:`;
-    message = `${intro}\n\n` + `${block}\n\n` + `Qualquer dúvida estamos à disposição. Obrigado!`;
+    const intro =
+      `Oi, ${recipientFirstName}! Tudo bem? 😊 Aqui é da Stadium Rackets.\n\n` +
+      `Passando rapidinho só pra te lembrar que ficou um valor pra acertar na conta da família:`;
+    message =
+      `${intro}\n\n` +
+      `${block}\n\n` +
+      `Quando vierem jogar, é só falar com a gente na recepção, ou, se preferir, chama por aqui mesmo que a gente ajuda. ` +
+      `E se alguma coisa não bater, avisa que a gente confere junto, tá?\n\n` +
+      `Um abraço e bom jogo! 🎾`;
   } else {
     const { data: balanceData } = await supabase.rpc("client_account_balance", {
       _client_id: clientId,
@@ -458,10 +499,12 @@ export async function sendOverdueBalanceReminder(clientId: string) {
       return;
     }
     const valorAberto = fmtBRL(Math.abs(balance));
-    const intro = `Olá *${recipientFirstName}*! Stadium Rackets.`;
-    const linhaSaldo = `Identificamos um *saldo em aberto* na sua conta no valor de *${valorAberto}*.`;
     message =
-      `${intro}\n\n` + `${linhaSaldo}\n\n` + `Qualquer dúvida estamos à disposição. Obrigado!`;
+      `Oi, ${recipientFirstName}! Tudo bem? 😊 Aqui é da Stadium Rackets.\n\n` +
+      `Passando rapidinho só pra te lembrar que ficou um valor de *${valorAberto}* pra acertar aqui no clube.\n\n` +
+      `Quando vier jogar, é só falar com a gente na recepção, ou, se preferir, chama por aqui mesmo que a gente ajuda. ` +
+      `E se alguma coisa não bater, avisa que a gente confere junto, tá?\n\n` +
+      `Um abraço e bom jogo! 🎾`;
   }
 
   openWhatsApp(buildWhatsAppUrl(phone, message));
@@ -470,7 +513,7 @@ export async function sendOverdueBalanceReminder(clientId: string) {
 
 /**
  * Alerta de limite de débito atingido (clientes mensalistas) — mensagem
- * literal fixa pelo pedido, nome/valor substituídos pelos dados reais do
+ * em tom acolhedor (pedido da gerência), nome/valor vindos dos dados do
  * cliente. Abre o WhatsApp já preenchido; o envio em si só acontece
  * quando o usuário clica em enviar dentro do próprio WhatsApp.
  */
@@ -485,17 +528,16 @@ export function sendDebtLimitAlertWhatsApp(params: {
     toast.info("Cliente sem telefone cadastrado — não é possível enviar WhatsApp.");
     return;
   }
-  const message = `Olá, ${params.fullName}! Stadium Rackets.
+  const firstName = params.fullName.split(" ")[0];
+  const message = `Olá, ${firstName}! Tudo bem? Aqui é da Stadium Rackets. 🎾
 
-Seu saldo devedor no Stadium Rackets é de ${fmtBRL(params.debtAmount)}.
+Notamos que sua conta está com um saldo em aberto de *${fmtBRL(params.debtAmount)}* e queremos te ajudar a manter seu horário fixo garantido.
 
-Sua próxima locação está em risco. Para mantê-la e seu plano mensal ativos, é preciso quitar o débito e adicionar crédito para cobrir as locações restantes do mês — só zerar o saldo não é suficiente, pois os horários de mensalistas são pagos antecipadamente.
+Como os horários de mensalista funcionam com pagamento antecipado, o ideal é acertar esse valor e já deixar crédito para as locações que ainda faltam no mês — assim seu horário fica reservado pra você sem nenhuma preocupação.
 
-Sem regularização, as locações podem ser suspensas e o plano cancelado, com perda do horário.
+Lembrando que, se precisar cancelar alguma locação com 3h ou mais de antecedência, o crédito fica guardado para usar depois.
 
-Cancelamentos com 3h+ de antecedência mantêm o crédito para uso futuro.
-
-Fale com a gente para regularizar!`;
+Pode nos chamar por aqui ou passar na recepção que a gente resolve junto. Conte com a gente!`;
   openWhatsApp(buildWhatsAppUrl(phone, message));
   void logWhatsAppSent(params.clientId, "debt_limit_alert");
 }
@@ -518,16 +560,17 @@ async function getFamilyMonthEndProjection(clientId: string): Promise<FamilyMont
   const { data } = await supabase.rpc("client_family_month_end_projection", {
     _client_id: clientId,
   } as never);
-  return ((data as never as
-    | {
-        client_id: string;
-        full_name: string;
-        phone: string | null;
-        is_responsible: boolean;
-        current_balance: number;
-        amount_needed: number;
-      }[]
-    | null) ?? []
+  return (
+    (data as never as
+      | {
+          client_id: string;
+          full_name: string;
+          phone: string | null;
+          is_responsible: boolean;
+          current_balance: number;
+          amount_needed: number;
+        }[]
+      | null) ?? []
   ).map((r) => ({
     clientId: r.client_id,
     fullName: r.full_name,
@@ -563,28 +606,30 @@ export async function sendMonthEndCreditWhatsApp(params: { clientId: string }) {
   if (family.length === 1) {
     const m = family[0];
     const balanceLabel =
-      m.currentBalance < 0 ? `*${fmtBRL(m.currentBalance)} (negativo)*` : fmtBRL(m.currentBalance);
-    body = `Seu saldo atual no Stadium Rackets é de ${balanceLabel}, mas suas locações do horário fixo que ainda faltam este mês não estão totalmente cobertas por esse crédito.
+      m.currentBalance < 0
+        ? `*${fmtBRL(Math.abs(m.currentBalance))} em aberto*`
+        : fmtBRL(m.currentBalance);
+    body = `Fizemos as contas do seu horário fixo: hoje seu saldo aqui no clube é de ${balanceLabel}, e ele ainda não cobre todas as locações que faltam neste mês.
 
-*Para terminar o mês sem ficar negativo, é necessário adicionar ${fmtBRL(m.amountNeeded)} de crédito.*`;
+Pra fechar o mês tranquilo, sugerimos adicionar *${fmtBRL(m.amountNeeded)}* de crédito.`;
   } else {
     const totalNeeded = family.reduce((s, m) => s + m.amountNeeded, 0);
     const lines = family
       .filter((m) => m.amountNeeded > 0)
       .map((m) => `  • ${m.fullName.split(" ")[0]}: ${fmtBRL(m.amountNeeded)}`)
       .join("\n");
-    body = `Vocês têm locações do horário fixo que ainda faltam este mês e não estão totalmente cobertas pelo crédito atual de cada um:
+    body = `Fizemos as contas dos horários fixos da família: o crédito atual ainda não cobre todas as locações que faltam neste mês. Ficou assim:
 
 ${lines}
 
-*Para terminar o mês sem ficar negativo, é necessário adicionar ao todo ${fmtBRL(totalNeeded)} de crédito (o valor de cada um está acima).*`;
+Pra fechar o mês tranquilo, sugerimos adicionar ao todo *${fmtBRL(totalNeeded)}* de crédito (o valor de cada um está acima).`;
   }
 
-  const message = `Olá, ${responsible.fullName}! Stadium Rackets.
+  const message = `Olá, ${responsible.fullName.split(" ")[0]}! Tudo bem? Aqui é da Stadium Rackets. 🎾
 
 ${body}
 
-Fale com a gente para regularizar!`;
+Quando for melhor pra você, é só passar na recepção ou nos chamar por aqui. Qualquer dúvida, estamos à disposição!`;
   openWhatsApp(buildWhatsAppUrl(phone, message));
   void logWhatsAppSent(params.clientId, "month_end_credit_reminder");
 }
@@ -757,7 +802,7 @@ export async function offerBookingReservedNotification(params: {
   toast.success(`Avisar ${firstName} no WhatsApp?`, {
     id: `wa-booking-${params.clientId}-${Date.now()}`,
     description: "Reserva criada. Envie a confirmação ao cliente.",
-    duration: 10000,
+    duration: Infinity, // fica até clicar em Enviar ou fechar no X
     action: {
       label: "Enviar WhatsApp",
       onClick: () => {
@@ -848,7 +893,7 @@ export async function offerBookingCourtChangeNotification(params: {
   toast.success(`Avisar ${firstName} sobre mudança de quadra?`, {
     id: `wa-move-${params.clientId}-${Date.now()}`,
     description: `${courtShort(params.fromCourt)} → ${courtShort(params.toCourt)} · ${s}–${e}`,
-    duration: 12000,
+    duration: Infinity, // fica até clicar em Enviar ou fechar no X
     action: {
       label: "Enviar WhatsApp",
       onClick: () => {
@@ -940,7 +985,7 @@ export async function offerBookingCancelledNotification(params: {
   toast.success(`Avisar ${firstName} sobre cancelamento?`, {
     id: `wa-cancel-${params.clientId}-${Date.now()}`,
     description: `${quadra} · ${s}–${e}`,
-    duration: 12000,
+    duration: Infinity, // fica até clicar em Enviar ou fechar no X
     action: {
       label: "Enviar WhatsApp",
       onClick: () => {
