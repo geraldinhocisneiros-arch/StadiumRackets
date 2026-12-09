@@ -4,7 +4,7 @@ import { APP_TZ, todayISO } from "@/lib/format";
 import { timeToHours, weekdayOfISO, type FixedSchedule } from "@/lib/court-map";
 
 const CHECK_INTERVAL_MS = 60_000;
-const SNOOZE_MS = 15 * 60_000;
+const SNOOZE_MS = 5 * 60_000;
 const SNOOZE_STORAGE_KEY = "sr_class_roll_reminder_snooze_until";
 
 // Status da chamada de turma (ver ClassDayDialog). Qualquer um deles conta
@@ -152,7 +152,7 @@ async function fetchPendingClassRolls(date: string): Promise<PendingClassRoll[] 
  * horário de uma turma começa, abre o pop-up para a recepcionista fazer a
  * chamada. Só sai da lista quando todos os alunos da turma estão marcados
  * (Veio/Faltou/Cancelou); turma que já terminou sem chamada continua
- * aparecendo como atrasada. "Lembrar em 15 min" só adia.
+ * aparecendo como atrasada. "Lembrar em 5 min" só adia.
  */
 export function useClassRollReminder(enabled: boolean) {
   const [rows, setRows] = useState<PendingClassRoll[]>([]);
