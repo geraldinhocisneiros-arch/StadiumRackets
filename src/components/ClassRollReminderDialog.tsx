@@ -18,7 +18,7 @@ import { useClassRollReminder } from "@/hooks/useClassRollReminder";
  * Pop-up da chamada das turmas: a cada horário com turma, avisa a
  * recepcionista do horário que a chamada precisa ser feita e abre a chamada
  * direto daqui. Não fecha clicando fora; só sai quando a chamada está
- * completa ou com "Lembrar em 15 min". Ver useClassRollReminder.
+ * completa ou com "Lembrar em 5 min". Ver useClassRollReminder.
  */
 export function ClassRollReminderDialog({ enabled }: { enabled: boolean }) {
   const { rows, snooze, refresh, today } = useClassRollReminder(enabled);
@@ -81,7 +81,7 @@ export function ClassRollReminderDialog({ enabled }: { enabled: boolean }) {
           </ul>
           <DialogFooter>
             <Button variant="ghost" onClick={snooze}>
-              Lembrar em 15 min
+              Lembrar em 5 min
             </Button>
           </DialogFooter>
         </DialogContent>
