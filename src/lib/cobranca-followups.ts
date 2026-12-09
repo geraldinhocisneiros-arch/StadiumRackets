@@ -15,6 +15,7 @@ export interface CobrancaCase {
   client_id: string;
   client_name: string;
   client_phone: string | null;
+  client_active: boolean;
   status: string;
   last_sent_at: string;
   send_count: number;
@@ -46,11 +47,17 @@ export async function fetchCobrancaCases(
 ): Promise<CobrancaCase[] | null> {
   const { data, error } = await supabase.rpc("cobranca_followups_list", { _status: status });
   if (error) return null;
-  return ((data ?? []) as unknown as CobrancaCase[]).map((c) => ({
-    ...c,
-    balance_at_last_send: Number(c.balance_at_last_send ?? 0),
-    current_balance: Number(c.current_balance ?? 0),
-  }));
+  return (
+    ((data ?? []) as unknown as CobrancaCase[])
+      // Cadastro inativo não é cobrado (mesma regra da aba Inadimplentes): o
+      // caso some da lista e do lembrete de 3 dias, mas o saldo fica como está.
+      .filter((c) => status !== "active" || c.client_active !== false)
+      .map((c) => ({
+        ...c,
+        balance_at_last_send: Number(c.balance_at_last_send ?? 0),
+        current_balance: Number(c.current_balance ?? 0),
+      }))
+  );
 }
 
 async function callRpc(

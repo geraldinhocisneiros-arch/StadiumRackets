@@ -165,10 +165,13 @@ export async function fetchOpenDebtReminderRows(
       .select("client_id")
       .eq("reminder_date", today)
       .in("client_id", candidates),
+    // Cadastro inativo não é cobrado (mesma regra da aba Inadimplentes),
+    // mesmo que o cliente ainda esteja em alguma turma ou horário amanhã.
     supabase
       .from("clients")
       .select("id, full_name, phone, financial_responsible")
-      .in("id", candidates),
+      .in("id", candidates)
+      .eq("active", true),
   ]);
   if (sendsRes.error || actionsRes.error || clientsRes.error) return null;
 
