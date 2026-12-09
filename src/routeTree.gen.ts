@@ -14,6 +14,7 @@ import { Route as CaixaRouteImport } from './routes/caixa'
 import { Route as CategoriasRouteImport } from './routes/categorias'
 import { Route as ClienteRouteImport } from './routes/cliente'
 import { Route as ClientesRouteImport } from './routes/clientes'
+import { Route as CobrancasRouteImport } from './routes/cobrancas'
 import { Route as ComissaoJohnyRouteImport } from './routes/comissao-johny'
 import { Route as EscolinhaKidsRouteImport } from './routes/escolinha-kids'
 import { Route as EsperaRouteImport } from './routes/espera'
@@ -85,6 +86,11 @@ const ClienteRoute = ClienteRouteImport.update({
 const ClientesRoute = ClientesRouteImport.update({
   id: '/clientes',
   path: '/clientes',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CobrancasRoute = CobrancasRouteImport.update({
+  id: '/cobrancas',
+  path: '/cobrancas',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ComissaoJohnyRoute = ComissaoJohnyRouteImport.update({
@@ -331,6 +337,7 @@ export interface FileRoutesByFullPath {
   '/categorias': typeof CategoriasRoute
   '/cliente': typeof ClienteRoute
   '/clientes': typeof ClientesRouteWithChildren
+  '/cobrancas': typeof CobrancasRoute
   '/comissao-johny': typeof ComissaoJohnyRoute
   '/escolinha-kids': typeof EscolinhaKidsRoute
   '/espera': typeof EsperaRoute
@@ -385,6 +392,7 @@ export interface FileRoutesByTo {
   '/categorias': typeof CategoriasRoute
   '/cliente': typeof ClienteRoute
   '/clientes': typeof ClientesRouteWithChildren
+  '/cobrancas': typeof CobrancasRoute
   '/comissao-johny': typeof ComissaoJohnyRoute
   '/escolinha-kids': typeof EscolinhaKidsRoute
   '/espera': typeof EsperaRoute
@@ -439,6 +447,7 @@ export interface FileRoutesById {
   '/categorias': typeof CategoriasRoute
   '/cliente': typeof ClienteRoute
   '/clientes': typeof ClientesRouteWithChildren
+  '/cobrancas': typeof CobrancasRoute
   '/comissao-johny': typeof ComissaoJohnyRoute
   '/escolinha-kids': typeof EscolinhaKidsRoute
   '/espera': typeof EsperaRoute
@@ -495,6 +504,7 @@ export interface FileRouteTypes {
     | '/categorias'
     | '/cliente'
     | '/clientes'
+    | '/cobrancas'
     | '/comissao-johny'
     | '/escolinha-kids'
     | '/espera'
@@ -549,6 +559,7 @@ export interface FileRouteTypes {
     | '/categorias'
     | '/cliente'
     | '/clientes'
+    | '/cobrancas'
     | '/comissao-johny'
     | '/escolinha-kids'
     | '/espera'
@@ -602,6 +613,7 @@ export interface FileRouteTypes {
     | '/categorias'
     | '/cliente'
     | '/clientes'
+    | '/cobrancas'
     | '/comissao-johny'
     | '/escolinha-kids'
     | '/espera'
@@ -657,6 +669,7 @@ export interface RootRouteChildren {
   CategoriasRoute: typeof CategoriasRoute
   ClienteRoute: typeof ClienteRoute
   ClientesRoute: typeof ClientesRouteWithChildren
+  CobrancasRoute: typeof CobrancasRoute
   ComissaoJohnyRoute: typeof ComissaoJohnyRoute
   EscolinhaKidsRoute: typeof EscolinhaKidsRoute
   EsperaRoute: typeof EsperaRoute
@@ -728,6 +741,13 @@ declare module '@tanstack/react-router' {
       path: '/clientes'
       fullPath: '/clientes'
       preLoaderRoute: typeof ClientesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/cobrancas': {
+      id: '/cobrancas'
+      path: '/cobrancas'
+      fullPath: '/cobrancas'
+      preLoaderRoute: typeof CobrancasRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/comissao-johny': {
@@ -1131,6 +1151,7 @@ const rootRouteChildren: RootRouteChildren = {
   CategoriasRoute: CategoriasRoute,
   ClienteRoute: ClienteRoute,
   ClientesRoute: ClientesRouteWithChildren,
+  CobrancasRoute: CobrancasRoute,
   ComissaoJohnyRoute: ComissaoJohnyRoute,
   EscolinhaKidsRoute: EscolinhaKidsRoute,
   EsperaRoute: EsperaRoute,

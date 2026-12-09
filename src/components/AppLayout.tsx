@@ -13,6 +13,7 @@ import {
   Wallet,
   LandPlot,
   AlertOctagon,
+  PhoneCall,
   ShieldCheck,
   CheckSquare,
   Lightbulb,
@@ -47,6 +48,7 @@ import { NotificationsBell } from "@/components/NotificationsBell";
 import { NotificationAckModal } from "@/components/NotificationAckModal";
 import { OpenDebtReminderDialog } from "@/components/OpenDebtReminderDialog";
 import { ClassRollReminderDialog } from "@/components/ClassRollReminderDialog";
+import { CobrancaFollowupReminderDialog } from "@/components/CobrancaFollowupReminderDialog";
 import { NotificationsProvider } from "@/hooks/useNotifications";
 
 interface NavItem {
@@ -99,6 +101,13 @@ const NAV: NavItem[] = [
     to: "/inadimplentes",
     label: "Inadimplentes",
     icon: AlertOctagon,
+    rolesAllowed: ["diretoria", "recepcionista"],
+    debtInfo: true,
+  },
+  {
+    to: "/cobrancas",
+    label: "Acompanhamento de cobrança",
+    icon: PhoneCall,
     rolesAllowed: ["diretoria", "recepcionista"],
     debtInfo: true,
   },
@@ -228,6 +237,7 @@ const NAV_GROUPS: Array<{
     icon: DollarSign,
     children: [
       "/inadimplentes",
+      "/cobrancas",
       "/fechamentos",
       "/financas",
     ],
@@ -850,6 +860,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
         />
         <OpenDebtReminderDialog enabled={isFrontDeskStaff && canSeeDebt} />
         <ClassRollReminderDialog enabled={isFrontDeskStaff} />
+        <CobrancaFollowupReminderDialog enabled={isFrontDeskStaff && canSeeDebt} />
       </div>
     </NotificationsProvider>
   );
