@@ -103,3 +103,18 @@ export const isAccountEntryCategory = (name: string | null | undefined): boolean
 export const accountEntryIgnoredMessage = (categoryName: string | null | undefined): string =>
   `A categoria "${categoryName ?? ""}" não movimenta a conta corrente — o Crédito/Débito em C/C foi desmarcado. ` +
   `Se o objetivo é quitar ou cobrar um débito do cliente, use "Pendência avulsa" (ou a categoria do plano).`;
+
+// Aluno de escolinha (cadastro em "Escolinha Tenis" / "Escolinha Pickleball")
+// paga a mensalidade NA categoria da escolinha. Lançar como "Mensalista"
+// (categoria da locação fixa de quadra) joga a receita da escolinha na
+// locação e o relatório por categoria sai errado — foi o que aconteceu em
+// nov/2026. Retorna a mensagem de erro, ou null se está tudo certo.
+export const escolinhaAsMensalistaError = (
+  selectedCategoryName: string | null | undefined,
+  clientCategoryName: string | null | undefined,
+): string | null => {
+  if (normalizeCategoryName(selectedCategoryName) !== "mensalista") return null;
+  const clientCat = normalizeCategoryName(clientCategoryName);
+  if (clientCat !== "escolinha tenis" && clientCat !== "escolinha pickleball") return null;
+  return `Este cliente é aluno da ${clientCategoryName}. A mensalidade dele deve ser lançada na categoria "${clientCategoryName}", não em "Mensalista" (que é locação fixa de quadra).`;
+};

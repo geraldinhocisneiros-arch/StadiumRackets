@@ -12,6 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { fmtBRL, fmtDate, monthStartISO, monthEndISO, dayStartISO, dayEndExclusiveISO } from "@/lib/format";
 import { Printer } from "lucide-react";
 import { useUrlState } from "@/hooks/useUrlState";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
 import { isSaldoAnterior, isNonRevenueCategory, registerLojinhaCategories } from "@/lib/category";
 import { fetchAll, runWithConcurrency } from "@/lib/fetchAll";
@@ -58,6 +59,9 @@ function RelatoriosPage() {
   const [categoryNameMap, setCategoryNameMap] = useState<Map<string, string>>(new Map());
   const [loading, setLoading] = useState(true);
   const [monthlyRevenue, setMonthlyRevenue] = useState<Array<{ month: string; label: string; total: number; count: number }>>([]);
+  // Faturamento por categoria, mês a mês (mesmos 12 meses e mesmo critério do comparativo mensal).
+  const [monthlyByCategory, setMonthlyByCategory] = useState<Map<string, Map<string, { total: number; count: number }>>>(new Map());
+  const [categoryMonth, setCategoryMonth] = useUrlState<string>("catMonth", monthStartISO().slice(0, 7));
 
   // Início/fim do dia em Recife (UTC-3 fixo). Helpers centralizados em lib/format.
   const localDayStartISO = dayStartISO;
@@ -237,6 +241,7 @@ function RelatoriosPage() {
       months.push({ month: ym, label, total: 0, count: 0 });
     }
     const idx = new Map(months.map((m, i) => [m.month, i] as const));
+    const byCat = new Map<string, Map<string, { total: number; count: number }>>();
     (data ?? []).forEach((p: any) => {
       if (!p.received) return;
       const cat = resolveCat(p);
@@ -244,10 +249,19 @@ function RelatoriosPage() {
       const ym = (p.paid_at as string).slice(0, 7);
       const i = idx.get(ym);
       if (i == null) return;
-      months[i].total += Number(p.amount) - Number(p.passthrough_amount ?? 0);
+      const amt = Number(p.amount) - Number(p.passthrough_amount ?? 0);
+      months[i].total += amt;
       months[i].count += 1;
+      const catName = cat || "Avulso";
+      if (!byCat.has(ym)) byCat.set(ym, new Map());
+      const m = byCat.get(ym)!;
+      const cur = m.get(catName) ?? { total: 0, count: 0 };
+      cur.total += amt;
+      cur.count += 1;
+      m.set(catName, cur);
     });
     setMonthlyRevenue(months);
+    setMonthlyByCategory(byCat);
   };
 
   useEffect(() => {
@@ -643,6 +657,73 @@ function RelatoriosPage() {
         </TabsContent>
 
         <TabsContent value="categorias" className="space-y-4 mt-4">
+          {(() => {
+            const rows = Array.from(monthlyByCategory.get(categoryMonth)?.entries() ?? [])
+              .map(([name, v]) => ({ name, ...v }))
+              .sort((a, b) => b.total - a.total);
+            const monthTotal = rows.reduce((s, r) => s + r.total, 0);
+            return (
+              <Card>
+                <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+                  <CardTitle>Faturamento por categoria no mês</CardTitle>
+                  <Select value={categoryMonth} onValueChange={setCategoryMonth}>
+                    <SelectTrigger className="w-40">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {[...monthlyRevenue].reverse().map((m) => (
+                        <SelectItem key={m.month} value={m.month}>
+                          {m.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </CardHeader>
+                <CardContent>
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Categoria</TableHead>
+                        <TableHead className="text-right">Pagamentos</TableHead>
+                        <TableHead className="text-right">Total recebido</TableHead>
+                        <TableHead className="text-right">% do mês</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {rows.map((r) => (
+                        <TableRow key={r.name}>
+                          <TableCell className="font-medium">{r.name}</TableCell>
+                          <TableCell className="text-right">{r.count}</TableCell>
+                          <TableCell className="text-right">{fmtBRL(r.total)}</TableCell>
+                          <TableCell className="text-right text-muted-foreground">
+                            {monthTotal ? ((r.total / monthTotal) * 100).toFixed(1) : "0.0"}%
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                      {rows.length === 0 ? (
+                        <TableRow>
+                          <TableCell colSpan={4} className="text-center py-6 text-muted-foreground">
+                            Sem pagamentos recebidos neste mês
+                          </TableCell>
+                        </TableRow>
+                      ) : (
+                        <TableRow className="font-semibold">
+                          <TableCell>Total do mês</TableCell>
+                          <TableCell className="text-right">{rows.reduce((s, r) => s + r.count, 0)}</TableCell>
+                          <TableCell className="text-right">{fmtBRL(monthTotal)}</TableCell>
+                          <TableCell className="text-right">100%</TableCell>
+                        </TableRow>
+                      )}
+                    </TableBody>
+                  </Table>
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    Só pagamentos recebidos, pela categoria do lançamento (mesmo critério do Comparativo mensal).
+                    Produtos repassados (terno de bola, grip etc.) e Saldo anterior não entram.
+                  </p>
+                </CardContent>
+              </Card>
+            );
+          })()}
           <div className="grid gap-4 lg:grid-cols-2">
             <Card>
               <CardHeader><CardTitle>Distribuição por categoria</CardTitle></CardHeader>

@@ -31,7 +31,7 @@ import {
 } from "@/components/ui/command";
 import { toast } from "sonner";
 import { CreditConfirmDialog, type CreditConfirmRequest } from "@/components/CreditConfirmDialog";
-import { isStockCategory, isAvulsoCategoryName } from "@/lib/category";
+import { isStockCategory, isAvulsoCategoryName, escolinhaAsMensalistaError } from "@/lib/category";
 import { Loader2, Check, ChevronsUpDown, X, UserPlus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { logAction } from "@/lib/audit";
@@ -249,6 +249,14 @@ export function NewPaymentDialog({ open, onOpenChange, defaultPaidAt, onSaved }:
       .replace(/[\u0300-\u036f]/g, "")
       .toLowerCase()
       .trim();
+    const escolinhaErr = escolinhaAsMensalistaError(
+      catSel?.name,
+      clients.find((c) => c.id === form.clientId)?.client_categories?.name,
+    );
+    if (escolinhaErr) {
+      toast.error(escolinhaErr, { duration: 12000 });
+      return;
+    }
     if (catSelNorm === "mensalista" && form.accountDirection === "credito" && !form.method) {
       toast.error("Mensalista com Crédito exige uma forma de pagamento.");
       return;
