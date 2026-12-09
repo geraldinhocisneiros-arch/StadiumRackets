@@ -32,7 +32,7 @@ import {
 } from "@/components/ui/command";
 import { toast } from "sonner";
 import { CreditConfirmDialog, type CreditConfirmRequest } from "@/components/CreditConfirmDialog";
-import { isStockCategory, isAvulsoCategoryName } from "@/lib/category";
+import { isStockCategory, isAvulsoCategoryName, escolinhaAsMensalistaError } from "@/lib/category";
 import { Loader2, Check, ChevronsUpDown, X, UserPlus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { logAction } from "@/lib/audit";
@@ -240,6 +240,14 @@ export function EditPaymentDialog({ paymentId, open, onOpenChange, onSaved }: Ed
     if (form.accountDirection && catSelNorm !== "estorno" && !isAccountEntryCategory(catSel?.name)) {
       setForm((f) => ({ ...f, accountDirection: "" }));
       toast.error(accountEntryIgnoredMessage(catSel?.name) + " Confira e salve de novo.", { duration: 12000 });
+      return;
+    }
+    const escolinhaErr = escolinhaAsMensalistaError(
+      catSel?.name,
+      clients.find((c) => c.id === form.clientId)?.client_categories?.name,
+    );
+    if (escolinhaErr) {
+      toast.error(escolinhaErr, { duration: 12000 });
       return;
     }
     if (catSelNorm === "mensalista" && form.accountDirection === "credito" && !form.method) {
