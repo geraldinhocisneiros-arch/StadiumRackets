@@ -46,6 +46,7 @@ import { toast } from "sonner";
 import { NotificationsBell } from "@/components/NotificationsBell";
 import { NotificationAckModal } from "@/components/NotificationAckModal";
 import { OpenDebtReminderDialog } from "@/components/OpenDebtReminderDialog";
+import { ClassRollReminderDialog } from "@/components/ClassRollReminderDialog";
 import { NotificationsProvider } from "@/hooks/useNotifications";
 
 interface NavItem {
@@ -848,6 +849,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
           ]}
         />
         <OpenDebtReminderDialog enabled={isFrontDeskStaff && canSeeDebt} />
+        <ClassRollReminderDialog enabled={isFrontDeskStaff} />
       </div>
     </NotificationsProvider>
   );

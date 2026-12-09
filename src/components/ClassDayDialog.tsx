@@ -80,10 +80,27 @@ const isCancelled = (s: RollStatus | undefined) => !!s && s.startsWith("cancelle
 const buttonOf = (s: RollStatus | undefined): RollButton | null =>
   !s ? null : isCancelled(s) ? "cancelled" : (s as RollButton);
 
-const OPTIONS: { value: RollButton; label: string; on: string }[] = [
-  { value: "came", label: "Veio", on: "bg-emerald-600 text-white border-emerald-600" },
-  { value: "no_show", label: "Faltou", on: "bg-red-600 text-white border-red-600" },
-  { value: "cancelled", label: "Cancelou", on: "bg-slate-500 text-white border-slate-500" },
+// Cada botão tem a sua cor: Veio verde, Faltou vermelho, Cancelou amarelo.
+// Sem marcação o botão fica com fundo claro da cor; marcado, fundo cheio.
+const OPTIONS: { value: RollButton; label: string; on: string; off: string }[] = [
+  {
+    value: "came",
+    label: "Veio",
+    on: "bg-emerald-600 text-white border-emerald-600 ring-2 ring-emerald-600/40",
+    off: "bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800",
+  },
+  {
+    value: "no_show",
+    label: "Faltou",
+    on: "bg-red-600 text-white border-red-600 ring-2 ring-red-600/40",
+    off: "bg-red-50 text-red-800 border-red-300 hover:bg-red-100 dark:bg-red-950/40 dark:text-red-300 dark:border-red-800",
+  },
+  {
+    value: "cancelled",
+    label: "Cancelou",
+    on: "bg-amber-400 text-amber-950 border-amber-500 ring-2 ring-amber-400/50",
+    off: "bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800",
+  },
 ];
 
 const CANCEL_NOTE: Partial<Record<RollStatus, { text: string; cls: string }>> = {
@@ -482,9 +499,7 @@ export function ClassDayDialog({
                           onClick={() => mark(s, o.value)}
                           className={cn(
                             "rounded-md border px-2.5 py-1 text-xs font-medium transition-colors disabled:opacity-50",
-                            buttonOf(status[s.id]) === o.value
-                              ? o.on
-                              : "bg-background hover:bg-muted",
+                            buttonOf(status[s.id]) === o.value ? o.on : o.off,
                           )}
                         >
                           {o.label}
