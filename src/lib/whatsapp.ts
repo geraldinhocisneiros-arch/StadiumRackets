@@ -156,10 +156,13 @@ async function getFamilyBalances(
   responsibleId: string,
   responsibleFullName: string,
 ): Promise<FamilyMember[]> {
+  // Dependente com cadastro inativo (ex.: aluno que saiu da escolinha) não
+  // entra na conta da família: a dívida dele não é cobrada do responsável.
   const { data: deps } = await supabase
     .from("clients")
     .select("id, full_name")
-    .ilike("financial_responsible", responsibleFullName);
+    .ilike("financial_responsible", responsibleFullName)
+    .eq("active", true);
 
   const seen = new Set<string>([responsibleId]);
   const members: { id: string; full_name: string; isResponsible: boolean }[] = [
