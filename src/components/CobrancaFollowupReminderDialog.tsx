@@ -11,7 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { fmtBRL, fmtDateTime } from "@/lib/format";
+import { fmtBRL, fmtDateTime, todayISO } from "@/lib/format";
 import { sendOverdueBalanceReminder } from "@/lib/whatsapp";
 import {
   fetchCobrancaCases,
@@ -24,12 +24,23 @@ import {
 const CHECK_INTERVAL_MS = 5 * 60_000;
 const SNOOZE_MS = 60 * 60_000;
 const SNOOZE_STORAGE_KEY = "sr_cobranca_followup_snooze_until";
+// Data (Recife) em que pediram "Não lembrar mais hoje" neste aparelho — o
+// pop-up só volta no dia seguinte.
+const DISMISS_STORAGE_KEY = "sr_cobranca_followup_dismissed_date";
 
 function snoozedUntil(): number {
   try {
     return Number(window.localStorage.getItem(SNOOZE_STORAGE_KEY)) || 0;
   } catch {
     return 0;
+  }
+}
+
+function dismissedToday(): boolean {
+  try {
+    return window.localStorage.getItem(DISMISS_STORAGE_KEY) === todayISO();
+  } catch {
+    return false;
   }
 }
 
@@ -96,14 +107,15 @@ export function CobrancaCaseActions({
  * mensagem (ou desde o último "ver em 3 dias") e continuam em aberto.
  * Cada caso só sai com uma resposta: Resolvido, Cobrar de novo (nova
  * mensagem, novo prazo) ou Não resolvido (novo prazo). Pagamento lançado na
- * conta do cliente tira o caso sozinho. "Lembrar em 1 hora" só adia.
+ * conta do cliente tira o caso sozinho. "Lembrar em 1 hora" só adia; "Não lembrar mais hoje" cala o pop-up neste
+ * aparelho até o dia seguinte.
  */
 export function CobrancaFollowupReminderDialog({ enabled }: { enabled: boolean }) {
   const [rows, setRows] = useState<CobrancaCase[]>([]);
   const [snoozeTick, setSnoozeTick] = useState(0);
 
   const refresh = useCallback(async () => {
-    if (Date.now() < snoozedUntil()) {
+    if (Date.now() < snoozedUntil() || dismissedToday()) {
       setRows([]);
       return;
     }
@@ -129,6 +141,15 @@ export function CobrancaFollowupReminderDialog({ enabled }: { enabled: boolean }
     }
     setRows([]);
     setSnoozeTick((t) => t + 1);
+  };
+
+  const dismissForToday = () => {
+    try {
+      window.localStorage.setItem(DISMISS_STORAGE_KEY, todayISO());
+    } catch {
+      // sem localStorage, vale o adiamento de 1 hora.
+    }
+    snooze();
   };
 
   return (
@@ -173,9 +194,14 @@ export function CobrancaFollowupReminderDialog({ enabled }: { enabled: boolean }
               Abrir acompanhamento de cobrança
             </Link>
           </Button>
-          <Button variant="ghost" onClick={snooze}>
-            Lembrar em 1 hora
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="ghost" onClick={dismissForToday}>
+              Não lembrar mais hoje
+            </Button>
+            <Button variant="outline" onClick={snooze}>
+              Lembrar em 1 hora
+            </Button>
+          </div>
         </DialogFooter>
       </DialogContent>
     </Dialog>
