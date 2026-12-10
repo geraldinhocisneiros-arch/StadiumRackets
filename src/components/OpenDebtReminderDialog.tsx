@@ -25,10 +25,10 @@ import { logWhatsAppSent, openWhatsApp } from "@/lib/whatsapp";
  * mandar o WhatsApp de cobrança (valor, débitos em aberto e Pix). Cada
  * linha só sai da lista com "Enviar WhatsApp" ou "Pular hoje" — e sai pra
  * todas as recepcionistas. Não fecha clicando fora; "Lembrar em 15 min"
- * adia. Ver useOpenDebtReminder.
+ * adia e "Não lembrar mais hoje" cala o pop-up neste aparelho até amanhã. Ver useOpenDebtReminder.
  */
 export function OpenDebtReminderDialog({ enabled }: { enabled: boolean }) {
-  const { rows, removeRow, snooze, today } = useOpenDebtReminder(enabled);
+  const { rows, removeRow, snooze, dismissForToday, today } = useOpenDebtReminder(enabled);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const resolve = async (row: OpenDebtReminderRow, action: "sent" | "skipped") => {
@@ -103,8 +103,11 @@ export function OpenDebtReminderDialog({ enabled }: { enabled: boolean }) {
             </li>
           ))}
         </ul>
-        <DialogFooter>
-          <Button variant="ghost" onClick={snooze}>
+        <DialogFooter className="gap-2 sm:gap-0">
+          <Button variant="ghost" onClick={dismissForToday}>
+            Não lembrar mais hoje
+          </Button>
+          <Button variant="outline" onClick={snooze}>
             Lembrar em 15 min
           </Button>
         </DialogFooter>
