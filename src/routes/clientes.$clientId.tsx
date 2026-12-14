@@ -631,13 +631,16 @@ function ClientDetailPage() {
     return doc;
   };
 
-  const sendWhatsApp = (range?: { from?: string; to?: string }) => {
+  const sendWhatsApp = async (range?: { from?: string; to?: string }) => {
     if (!client?.phone) {
       toast.error("Cliente sem telefone cadastrado.");
       return;
     }
-    // generate PDF for download too
-    generatePDF(true, range);
+    // O link wa.me só aceita texto — não há como anexar arquivo por ele.
+    // Por isso o PDF é salvo no Storage e a mensagem leva um link
+    // assinado (válido por 30 dias) para o cliente abrir o extrato.
+    const doc = generatePDF(false, range);
+    const fileName = `extrato-${client.full_name.replace(/\s+/g, "_")}.pdf`;
     const phoneDigits = client.phone.replace(/\D/g, "");
     const number = phoneDigits.startsWith("55") ? phoneDigits : `55${phoneDigits}`;
     const balLabel =
@@ -646,10 +649,48 @@ function ClientDetailPage() {
         : balance > 0
           ? `tem ${fmtBRL(balance)} de crédito disponível`
           : "está com o saldo zerado";
-    const msg = `Olá, ${client.full_name.split(" ")[0]}! Tudo bem? Aqui é da Stadium Rackets. 🎾\n\nSegue o extrato da sua conta aqui no clube. Hoje sua conta ${balLabel}.\n\nQualquer dúvida, é só chamar!`;
-    openWhatsApp(buildWhatsAppUrl(number, msg));
+
+    // Abre a aba já no clique (antes do await) para o navegador não bloquear o pop-up.
+    const waWindow = window.open("about:blank", "stadium_whatsapp_web");
+
+    let link: string | null = null;
+    const toastId = toast.loading("Gerando link do extrato...");
+    try {
+      const path = `${client.id}/extrato-${Date.now()}.pdf`;
+      const { error: upErr } = await supabase.storage
+        .from("client-statements")
+        .upload(path, doc.output("blob"), { contentType: "application/pdf", upsert: false });
+      if (upErr) throw upErr;
+      const { data: signed, error: signErr } = await supabase.storage
+        .from("client-statements")
+        .createSignedUrl(path, 60 * 60 * 24 * 30, { download: fileName });
+      if (signErr || !signed?.signedUrl) throw signErr ?? new Error("Link não gerado");
+      link = signed.signedUrl;
+    } catch (err) {
+      console.error("[extrato] falha ao gerar link", err);
+    } finally {
+      toast.dismiss(toastId);
+    }
+
+    const extratoLine = link
+      ? `Segue o extrato da sua conta aqui no clube:\n${link}\n(link válido por 30 dias)`
+      : "Segue o extrato da sua conta aqui no clube.";
+    const msg = `Olá, ${client.full_name.split(" ")[0]}! Tudo bem? Aqui é da Stadium Rackets. 🎾\n\n${extratoLine}\n\nHoje sua conta ${balLabel}.\n\nQualquer dúvida, é só chamar!`;
+    const url = buildWhatsAppUrl(number, msg);
+    if (waWindow) {
+      waWindow.location.href = url;
+      waWindow.focus();
+    } else {
+      openWhatsApp(url);
+    }
     void logWhatsAppSent(client.id, "extrato");
-    toast.info("PDF baixado. Anexe-o à conversa do WhatsApp aberta.");
+
+    if (link) {
+      toast.success("WhatsApp aberto com o link do extrato na mensagem.");
+    } else {
+      doc.save(fileName);
+      toast.error("Não foi possível gerar o link. O PDF foi baixado — anexe-o na conversa.");
+    }
   };
 
   const openPdfRange = (mode: "download" | "whatsapp") => {
@@ -671,7 +712,7 @@ function ClientDetailPage() {
     const range = { from: pdfFrom || undefined, to: pdfTo || undefined };
     setPdfRangeOpen(false);
     if (pdfMode === "download") generatePDF(true, range);
-    else sendWhatsApp(range);
+    else void sendWhatsApp(range);
   };
 
   if (loading) return <div className="py-12 text-center text-muted-foreground">Carregando...</div>;
