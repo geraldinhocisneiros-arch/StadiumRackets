@@ -24,7 +24,8 @@ import { fmtBRL, fmtDateTime, todayISO, normalizeText, dateISOInRecife, recifeDa
 import { toast } from "sonner";
 import { useConfirm } from "@/hooks/useConfirm";
 import { offerWhatsAppPaymentNotification, sendWhatsAppPaymentNotification } from "@/lib/whatsapp";
-import { Plus, Loader2, UserPlus, Pencil, CalendarIcon, Printer, Trash2, X, Paperclip, MessageCircle } from "lucide-react";
+import { Plus, Loader2, UserPlus, Pencil, CalendarIcon, Printer, Trash2, X, Paperclip, MessageCircle, Lock } from "lucide-react";
+import { CashClosingDialog } from "@/components/CashClosingDialog";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
@@ -192,6 +193,7 @@ function CaixaPage() {
 
   // create dialog
   const [open, setOpen] = useState(false);
+  const [closingOpen, setClosingOpen] = useState(false);
   const [form, setForm] = useState<FormState>(emptyForm());
   // Aviso de cancelamento tardio que originou o lançamento aberto (se houver).
   const [lateCancelNotifId, setLateCancelNotifId] = useState<string | null>(null);
@@ -2018,6 +2020,9 @@ function CaixaPage() {
           <Button variant="outline" onClick={handlePrint} disabled={visiblePayments.length === 0}>
             <Printer className="h-4 w-4 mr-2" /> Imprimir
           </Button>
+          <Button variant="outline" onClick={() => setClosingOpen(true)}>
+            <Lock className="h-4 w-4 mr-2" /> Fechar caixa
+          </Button>
           <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
               <Button>
@@ -2440,6 +2445,12 @@ function CaixaPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <CashClosingDialog
+        open={closingOpen}
+        onOpenChange={setClosingOpen}
+        onClosed={() => loadAll(filterDate, dateMode, { silent: true, preserveScrollY: window.scrollY })}
+      />
 
       <ClientDialog
         open={newClientOpen}
