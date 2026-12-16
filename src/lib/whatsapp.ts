@@ -25,9 +25,9 @@ const WHATSAPP_DESTINO_KEY = "sr.whatsapp.destino.v1";
 
 /**
  * No computador, onde o link abre: "app" (aplicativo do WhatsApp instalado)
- * ou "web" (WhatsApp Web no navegador). Padrão: app no Mac, web nos demais —
- * no Windows o aplicativo trocava os emojis da mensagem por "�". Dá para
- * trocar por computador: localStorage["sr.whatsapp.destino.v1"] = "app" | "web".
+ * ou "web" (WhatsApp Web no navegador). Padrão: app em qualquer computador.
+ * Dá para voltar ao Web por computador:
+ * localStorage["sr.whatsapp.destino.v1"] = "web".
  */
 export function whatsappDestino(): "app" | "web" {
   if (typeof window === "undefined") return "web";
@@ -37,7 +37,7 @@ export function whatsappDestino(): "app" | "web" {
   } catch {
     /* sem localStorage: segue o padrão */
   }
-  return /Mac/i.test(navigator.platform || navigator.userAgent) ? "app" : "web";
+  return "app";
 }
 
 /**
