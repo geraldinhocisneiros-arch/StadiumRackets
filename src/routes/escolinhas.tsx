@@ -87,6 +87,10 @@ interface ClientRow {
   school: SchoolName;
   /** Mensalidade lançada no mês (débitos "Mensalidade…" na conta). */
   charged: number;
+  /** Valor da mensalidade pelo cadastro (prévia do gerador de mensalidades). */
+  expected: number;
+  /** Situação no gerador: gerar, ja_gerada, sem_turma, sem_valor. */
+  feeStatus: string | null;
   /** Pagamentos da escolinha referentes ao mês. */
   paid: number;
   methods: string[];
@@ -225,6 +229,20 @@ function EscolinhasPage() {
           pays.push(...p);
         }
 
+        // Prévia do gerador de mensalidades: traz o valor do cadastro e o motivo
+        // de a mensalidade não ter sido lançada. Se falhar, a tela segue sem ela.
+        const fees = new Map<string, { amount: number; status: string }>();
+        const previews = await Promise.all([
+          supabase.rpc("pickleball_class_fee_preview", { _month: monthStart }),
+          supabase.rpc("tennis_school_fee_preview", { _month: monthStart }),
+        ]);
+        for (const pv of previews) {
+          if (pv.error) console.error("[escolinhas] prévia de mensalidades", pv.error);
+          for (const r of pv.data ?? []) {
+            fees.set(r.client_id, { amount: Number(r.amount) || 0, status: r.status });
+          }
+        }
+
         const balance = new Map<string, number>();
         const charged = new Map<string, number>();
         for (const e of entries) {
@@ -275,6 +293,7 @@ function EscolinhasPage() {
           const paidTotal = round2(pg?.total ?? 0);
           const bal = round2(balance.get(c.id) ?? 0);
           const status = classify(ch, paidTotal, bal);
+          const fee = fees.get(c.id);
           // Inativo sem nenhum movimento no mês não interessa.
           if (!c.active && status === "none") continue;
           list.push({
@@ -283,6 +302,8 @@ function EscolinhasPage() {
             active: c.active,
             school,
             charged: ch,
+            expected: round2(fee?.amount ?? 0),
+            feeStatus: fee?.status ?? null,
             paid: paidTotal,
             methods: [...(pg?.methods ?? [])],
             lastPaidAt: pg?.last ?? null,
@@ -325,6 +346,15 @@ function EscolinhasPage() {
       (r) => tabOf(r.status) === tab && (!q || normalizeText(r.full_name).includes(q)),
     );
   }, [bySchool, tab, search]);
+
+  // Alunos com valor no cadastro cuja mensalidade do mês não foi lançada.
+  const notLaunched = useMemo(() => {
+    const list = bySchool.filter((r) => r.active && r.charged === 0 && r.expected > 0);
+    return {
+      toGenerate: list.filter((r) => r.feeStatus === "gerar"),
+      noClass: list.filter((r) => r.feeStatus === "sem_turma"),
+    };
+  }, [bySchool]);
 
   const isCurrent = month === currentMonth;
   const cutoff = isCurrent ? todayISO() : monthEndISO(new Date(`${month}-15T12:00:00Z`));
@@ -428,6 +458,33 @@ function EscolinhasPage() {
         />
       </div>
 
+      {!loading && (notLaunched.toGenerate.length > 0 || notLaunched.noClass.length > 0) && (
+        <div className="space-y-1 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          {notLaunched.toGenerate.length > 0 && (
+            <p>
+              <strong>{notLaunched.toGenerate.length}</strong> aluno(s) com valor no cadastro e em
+              turma, mas sem a mensalidade de {monthLabel(month)} lançada (
+              {fmtBRL(notLaunched.toGenerate.reduce((a, r) => a + r.expected, 0))}). Use{" "}
+              <strong>Gerar mensalidades</strong> em{" "}
+              <Link to="/turmas" className="underline">
+                Turmas pickleball
+              </Link>{" "}
+              ou{" "}
+              <Link to="/escolinha-kids" className="underline">
+                Escolinha Kids
+              </Link>
+              .
+            </p>
+          )}
+          {notLaunched.noClass.length > 0 && (
+            <p>
+              <strong>{notLaunched.noClass.length}</strong> aluno(s) têm valor no cadastro mas não
+              estão em nenhuma turma — o sistema só cobra quem está matriculado em turma.
+            </p>
+          )}
+        </div>
+      )}
+
       <Card>
         <CardContent className="p-0">
           {loading ? (
@@ -471,7 +528,7 @@ function EscolinhasPage() {
                     </TableCell>
                     <TableCell>{SCHOOL_LABEL[r.school]}</TableCell>
                     <TableCell className="text-right">
-                      {r.charged > 0 ? fmtBRL(r.charged) : "—"}
+                      <FeeCell row={r} />
                     </TableCell>
                     <TableCell className="text-right">
                       {r.paid > 0 ? fmtBRL(r.paid) : "—"}
@@ -505,13 +562,31 @@ function EscolinhasPage() {
         </p>
         <p>
           "Pagou (sem mensalidade lançada)" = recebeu no mês, mas a conta não tem débito de
-          mensalidade — comum no Pickleball, onde a mensalidade só é gerada para parte dos alunos.
-          Quem aparece em "Sem cobrança/pagamento" não foi cobrado nem pagou: não aparece como
-          inadimplente porque o saldo é zero, então vale conferir com os professores.
+          mensalidade. Na coluna Mensalidade, o valor em cinza é o do cadastro do aluno, ainda não
+          lançado na conta. Quem aparece em "Sem cobrança/pagamento" não foi cobrado nem pagou: não
+          aparece como inadimplente porque o saldo é zero, então vale conferir com os professores.
         </p>
       </div>
     </div>
   );
+}
+
+/** Mensalidade lançada; sem lançamento, o valor do cadastro em cinza + o motivo. */
+function FeeCell({ row }: { row: ClientRow }) {
+  if (row.charged > 0) return <>{fmtBRL(row.charged)}</>;
+  if (row.feeStatus === "sem_valor") {
+    return <span className="text-xs text-muted-foreground">sem valor no cadastro</span>;
+  }
+  if (row.expected > 0) {
+    const why = row.feeStatus === "sem_turma" ? "sem turma" : "não lançada";
+    return (
+      <span className="text-muted-foreground">
+        {fmtBRL(row.expected)}
+        <span className="block text-xs">{why}</span>
+      </span>
+    );
+  }
+  return <>—</>;
 }
 
 function SummaryCard({
