@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
-import { accountEntryIgnoredMessage, isAccountEntryCategory } from "@/lib/category";
+import { accountEntryIgnoredMessage, allowsAccountEntry, isAccountEntryCategory } from "@/lib/category";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -238,7 +238,7 @@ export function EditPaymentDialog({ paymentId, open, onOpenChange, onSaved }: Ed
       .replace(/[\u0300-\u036f]/g, "")
       .toLowerCase()
       .trim();
-    if (form.accountDirection && catSelNorm !== "estorno" && !isAccountEntryCategory(catSel?.name)) {
+    if (form.accountDirection && catSelNorm !== "estorno" && !allowsAccountEntry(catSel, form.accountDirection, form.isPendingPayment)) {
       setForm((f) => ({ ...f, accountDirection: "" }));
       toast.error(accountEntryIgnoredMessage(catSel?.name) + " Confira e salve de novo.", { duration: 12000 });
       return;
@@ -367,6 +367,8 @@ export function EditPaymentDialog({ paymentId, open, onOpenChange, onSaved }: Ed
   const eligible =
     !!form.clientId &&
     (isAccountEntryCategory(catNorm) || isEstorno);
+  // Produto da Lojinha: só "Debitar da C/C" (abate da conta do cliente).
+  const productDebitOk = !!form.clientId && isStockCat && !form.isPendingPayment;
   const isCommissionable = catNorm === "mensalista";
   const isMensalistaDebito = catNorm === "mensalista" && form.accountDirection === "debito";
   const isMensalistaCredito = catNorm === "mensalista" && form.accountDirection === "credito";
@@ -529,7 +531,7 @@ export function EditPaymentDialog({ paymentId, open, onOpenChange, onSaved }: Ed
                         startTime: norm === "estorno" ? "" : form.startTime,
                         endTime: norm === "estorno" ? "" : form.endTime,
                       });
-                    } else if (form.accountDirection && !isAccountEntryCategory(c?.name)) {
+                    } else if (form.accountDirection && !allowsAccountEntry(c, form.accountDirection, form.isPendingPayment)) {
                       // Categoria nova não movimenta C/C: desmarca em vez de
                       // deixar o Crédito/Débito escondido e ignorado no banco.
                       update({ categoryId: newCatId, accountDirection: "" });
@@ -574,7 +576,12 @@ export function EditPaymentDialog({ paymentId, open, onOpenChange, onSaved }: Ed
                       </button>
                       <button
                         type="button"
-                        onClick={() => update({ isPendingPayment: true })}
+                        onClick={() =>
+                          update({
+                            isPendingPayment: true,
+                            ...(form.accountDirection === "debito" ? { accountDirection: "" as const } : {}),
+                          })
+                        }
                         className={`rounded-md border p-2 text-sm text-left transition ${
                           form.isPendingPayment
                             ? "border-primary bg-primary/10 font-medium"
@@ -834,12 +841,12 @@ export function EditPaymentDialog({ paymentId, open, onOpenChange, onSaved }: Ed
                     <CreditConfirmDialog request={creditAsk} onClose={() => setCreditAsk(null)} />
                   </div>
                   <div
-                    className={`flex items-center gap-2 rounded-md border p-3 ${(!eligible && form.accountDirection !== "debito") || isAutoCC || isEstorno ? "opacity-50" : ""}`}
+                    className={`flex items-center gap-2 rounded-md border p-3 ${(!eligible && !productDebitOk && form.accountDirection !== "debito") || isAutoCC || isEstorno ? "opacity-50" : ""}`}
                   >
                     <Checkbox
                       // Débito já gravado (ex.: vindo do mapa numa categoria sem C/C)
                       // continua desmarcável, senão o lançamento fica travado.
-                      disabled={(!eligible && form.accountDirection !== "debito") || isAutoCC || isEstorno}
+                      disabled={(!eligible && !productDebitOk && form.accountDirection !== "debito") || isAutoCC || isEstorno}
                       checked={form.accountDirection === "debito"}
                       onCheckedChange={(v) =>
                         update(v === true ? { accountDirection: "debito", received: false } : { accountDirection: "" })
@@ -850,7 +857,13 @@ export function EditPaymentDialog({ paymentId, open, onOpenChange, onSaved }: Ed
 </>
 )}
                 </div>
-                {!eligible && !isAvulsoCategoryName(catNorm) && (
+                {productDebitOk && (
+                  <p className={`text-xs ${form.accountDirection === "debito" ? "text-primary" : "text-muted-foreground"}`}>
+                    Cliente quer abater da conta corrente? Marque <strong>Debitar da C/C</strong>: o valor
+                    do produto sai do saldo dele (o crédito cobre; sem crédito, vira débito).
+                  </p>
+                )}
+                {!eligible && !productDebitOk && !isAvulsoCategoryName(catNorm) && (
                   <p className="text-xs text-muted-foreground">
                     Esta categoria não movimenta a conta corrente. Para quitar ou cobrar débito do
                     cliente use <strong>Pendência avulsa</strong>, <strong>Mensalista</strong>,{" "}

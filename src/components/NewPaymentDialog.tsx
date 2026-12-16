@@ -282,7 +282,9 @@ export function NewPaymentDialog({ open, onOpenChange, defaultPaidAt, onSaved }:
       return;
     }
     const isGympassCat = catSelNorm === "credito gympass";
-    if (!isMensDeb && catSelNorm !== "estorno" && !isGympassCat && !form.method) {
+    const isProductDebit =
+      isStockCategory(catSel) && form.accountDirection === "debito" && !form.isPendingPayment;
+    if (!isMensDeb && !isProductDebit && catSelNorm !== "estorno" && !isGympassCat && !form.method) {
       toast.error("Selecione a forma de pagamento.");
       return;
     }
@@ -383,6 +385,8 @@ export function NewPaymentDialog({ open, onOpenChange, defaultPaidAt, onSaved }:
       catNorm === "ranking feminino" ||
       catNorm === "ranking dupla" ||
       isEstorno);
+  // Produto da Lojinha: só "Debitar da C/C" (abate da conta do cliente).
+  const productDebitOk = !!form.clientId && isStockCat && !form.isPendingPayment;
   const isCommissionable = catNorm === "mensalista";
   const isMensalistaDebito = catNorm === "mensalista" && form.accountDirection === "debito";
   const isMensalistaCredito = catNorm === "mensalista" && form.accountDirection === "credito";
@@ -563,6 +567,9 @@ export function NewPaymentDialog({ open, onOpenChange, defaultPaidAt, onSaved }:
                       startTime: norm === "estorno" ? "" : form.startTime,
                       endTime: norm === "estorno" ? "" : form.endTime,
                     });
+                  } else if (form.accountDirection === "debito" && isStockCategory(cat) && !isStockCategory(c)) {
+                    // Débito de produto não vale para outra categoria: desmarca.
+                    update({ categoryId: newCatId, accountDirection: "" });
                   } else {
                     update({ categoryId: newCatId });
                   }
@@ -602,7 +609,12 @@ export function NewPaymentDialog({ open, onOpenChange, defaultPaidAt, onSaved }:
                     </button>
                     <button
                       type="button"
-                      onClick={() => update({ isPendingPayment: true })}
+                      onClick={() =>
+                        update({
+                          isPendingPayment: true,
+                          ...(form.accountDirection === "debito" ? { accountDirection: "" as const } : {}),
+                        })
+                      }
                       className={`rounded-md border p-2 text-sm text-left transition ${
                         form.isPendingPayment
                           ? "border-primary bg-primary/10 font-medium"
@@ -900,10 +912,10 @@ export function NewPaymentDialog({ open, onOpenChange, defaultPaidAt, onSaved }:
                   <CreditConfirmDialog request={creditAsk} onClose={() => setCreditAsk(null)} />
                 </div>
                 <div
-                  className={`flex items-center gap-2 rounded-md border p-3 ${!eligible || isAutoCC || isEstorno ? "opacity-50" : ""}`}
+                  className={`flex items-center gap-2 rounded-md border p-3 ${(!eligible && !productDebitOk) || isAutoCC || isEstorno ? "opacity-50" : ""}`}
                 >
                   <Checkbox
-                    disabled={!eligible || isAutoCC || isEstorno}
+                    disabled={(!eligible && !productDebitOk) || isAutoCC || isEstorno}
                     checked={form.accountDirection === "debito"}
                     onCheckedChange={(v) =>
                         update(v === true ? { accountDirection: "debito", received: false } : { accountDirection: "" })
@@ -914,7 +926,13 @@ export function NewPaymentDialog({ open, onOpenChange, defaultPaidAt, onSaved }:
 </>
 )}
               </div>
-              {!eligible && !isAvulsoCategoryName(catNorm) && (
+              {productDebitOk && (
+                <p className={`text-xs ${form.accountDirection === "debito" ? "text-primary" : "text-muted-foreground"}`}>
+                  Cliente quer abater da conta corrente? Marque <strong>Debitar da C/C</strong>: o valor
+                  do produto sai do saldo dele (o crédito cobre; sem crédito, vira débito).
+                </p>
+              )}
+              {!eligible && !productDebitOk && !isAvulsoCategoryName(catNorm) && (
                 <p className="text-xs text-muted-foreground">
                   Crédito/Débito em conta corrente disponível apenas para categorias{" "}
                   <strong>Mensalista</strong>, <strong>Débito avulso</strong> ou{" "}

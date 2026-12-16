@@ -42,11 +42,7 @@ export const isEstorno = (name: string | null | undefined): boolean =>
   normalizeCategoryName(name) === "estorno";
 
 // Categorias que não compõem o faturamento da empresa
-const NON_REVENUE_CATEGORIES = new Set([
-  "saldo anterior",
-  "terno de bola",
-  "grip",
-]);
+const NON_REVENUE_CATEGORIES = new Set(["saldo anterior", "terno de bola", "grip"]);
 
 // Produtos da Lojinha (categorias com stock_item_id) também ficam fora do
 // faturamento: a Lojinha tem gestão própria (cliente pega, paga ou fica
@@ -99,6 +95,24 @@ const ACCOUNT_ENTRY_CATEGORY_SET = new Set<string>(ACCOUNT_ENTRY_CATEGORIES);
 
 export const isAccountEntryCategory = (name: string | null | undefined): boolean =>
   ACCOUNT_ENTRY_CATEGORY_SET.has(normalizeCategoryName(name));
+
+// Venda de produto da Lojinha (terno de bola, munhequeira, meia, grip...)
+// pode ser debitada da conta corrente do cliente — só débito, e só em venda
+// nova (pagamento de pendência não é venda: o produto já saiu antes). Precisa
+// bater com payment_to_account_entry / payment_update_account_entry no banco.
+export const isProductAccountDebit = (
+  cat: { name?: string | null; stock_item_id?: string | null } | null | undefined,
+  direction: string | null | undefined,
+  isPendingPayment: boolean | null | undefined,
+): boolean => direction === "debito" && !isPendingPayment && isStockCategory(cat);
+
+// O Crédito/Débito em C/C marcado vai gerar movimento na conta do cliente?
+export const allowsAccountEntry = (
+  cat: { name?: string | null; stock_item_id?: string | null } | null | undefined,
+  direction: string | null | undefined,
+  isPendingPayment: boolean | null | undefined,
+): boolean =>
+  isAccountEntryCategory(cat?.name) || isProductAccountDebit(cat, direction, isPendingPayment);
 
 export const accountEntryIgnoredMessage = (categoryName: string | null | undefined): string =>
   `A categoria "${categoryName ?? ""}" não movimenta a conta corrente — o Crédito/Débito em C/C foi desmarcado. ` +

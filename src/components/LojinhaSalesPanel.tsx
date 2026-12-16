@@ -16,8 +16,21 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { isStockCategory } from "@/lib/category";
 import { fmtBRL } from "@/lib/format";
 import { PAYMENT_METHOD_OPTIONS } from "@/lib/payment-methods";
@@ -34,6 +47,8 @@ interface SaleRow {
   amount: number;
   quantity: number;
   received: boolean;
+  to_account: boolean | null;
+  account_direction: string | null;
   paid_at: string;
   notes: string | null;
   clients: { full_name: string } | null;
@@ -71,7 +86,9 @@ export function LojinhaSalesPanel({ refreshKey }: { refreshKey: number }) {
     since.setDate(since.getDate() - DAYS_BACK);
     const { data, error } = await supabase
       .from("payments")
-      .select("id, client_id, category_id, amount, quantity, received, paid_at, notes, clients(full_name)")
+      .select(
+        "id, client_id, category_id, amount, quantity, received, to_account, account_direction, paid_at, notes, clients(full_name)",
+      )
       .in(
         "category_id",
         stockCats.map((c) => c.id),
@@ -89,7 +106,11 @@ export function LojinhaSalesPanel({ refreshKey }: { refreshKey: number }) {
     load();
   }, [load, refreshKey]);
 
-  const open = useMemo(() => sales.filter((s) => !s.received), [sales]);
+  // Venda debitada da conta corrente: a cobrança está na conta do cliente
+  // (Inadimplentes / extrato), não aqui — não conta como "devendo na Lojinha".
+  const onAccount = (s: SaleRow) =>
+    !s.received && s.to_account === true && s.account_direction === "debito";
+  const open = useMemo(() => sales.filter((s) => !s.received && !onAccount(s)), [sales]);
   const openTotal = open.reduce((t, s) => t + Number(s.amount), 0);
   const debtors = useMemo(() => {
     const m = new Map<string, { name: string; total: number; items: number }>();
@@ -156,9 +177,9 @@ export function LojinhaSalesPanel({ refreshKey }: { refreshKey: number }) {
       </CardHeader>
       <CardContent className="space-y-4">
         <p className="text-xs text-muted-foreground">
-          A venda é lançada no <strong>Caixa</strong>, escolhendo o produto como categoria e o
-          nome do cliente. Se ele não pagou na hora, deixe "recebido" desmarcado: a venda aparece
-          aqui até você clicar em <strong>Recebi</strong>. Últimos {DAYS_BACK} dias.
+          A venda é lançada no <strong>Caixa</strong>, escolhendo o produto como categoria e o nome
+          do cliente. Se ele não pagou na hora, deixe "recebido" desmarcado: a venda aparece aqui
+          até você clicar em <strong>Recebi</strong>. Últimos {DAYS_BACK} dias.
         </p>
 
         {open.length > 0 && (
@@ -205,13 +226,21 @@ export function LojinhaSalesPanel({ refreshKey }: { refreshKey: number }) {
                       {format(new Date(s.paid_at), "dd/MM/yy HH:mm", { locale: ptBR })}
                     </TableCell>
                     <TableCell>{s.clients?.full_name ?? "—"}</TableCell>
-                    <TableCell>{(s.category_id && productByCat.get(s.category_id)) || "—"}</TableCell>
+                    <TableCell>
+                      {(s.category_id && productByCat.get(s.category_id)) || "—"}
+                    </TableCell>
                     <TableCell className="text-right font-mono">{s.quantity || 1}</TableCell>
-                    <TableCell className="text-right font-mono">{fmtBRL(Number(s.amount))}</TableCell>
+                    <TableCell className="text-right font-mono">
+                      {fmtBRL(Number(s.amount))}
+                    </TableCell>
                     <TableCell>
                       {s.received ? (
                         <Badge variant="outline" className="border-success text-success">
                           Pago
+                        </Badge>
+                      ) : onAccount(s) ? (
+                        <Badge variant="outline" className="border-primary text-primary">
+                          Na conta corrente
                         </Badge>
                       ) : (
                         <Badge variant="outline" className="border-destructive text-destructive">
@@ -220,7 +249,7 @@ export function LojinhaSalesPanel({ refreshKey }: { refreshKey: number }) {
                       )}
                     </TableCell>
                     <TableCell className="text-right">
-                      {!s.received && (
+                      {!s.received && !onAccount(s) && (
                         <Button
                           size="sm"
                           variant="outline"
