@@ -17,6 +17,7 @@ import { Route as ClientesRouteImport } from './routes/clientes'
 import { Route as CobrancasRouteImport } from './routes/cobrancas'
 import { Route as ComissaoJohnyRouteImport } from './routes/comissao-johny'
 import { Route as EscolinhaKidsRouteImport } from './routes/escolinha-kids'
+import { Route as EscolinhasRouteImport } from './routes/escolinhas'
 import { Route as EsperaRouteImport } from './routes/espera'
 import { Route as EstoqueRouteImport } from './routes/estoque'
 import { Route as FatQuadraRouteImport } from './routes/fat-quadra'
@@ -101,6 +102,11 @@ const ComissaoJohnyRoute = ComissaoJohnyRouteImport.update({
 const EscolinhaKidsRoute = EscolinhaKidsRouteImport.update({
   id: '/escolinha-kids',
   path: '/escolinha-kids',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const EscolinhasRoute = EscolinhasRouteImport.update({
+  id: '/escolinhas',
+  path: '/escolinhas',
   getParentRoute: () => rootRouteImport,
 } as any)
 const EsperaRoute = EsperaRouteImport.update({
@@ -340,6 +346,7 @@ export interface FileRoutesByFullPath {
   '/cobrancas': typeof CobrancasRoute
   '/comissao-johny': typeof ComissaoJohnyRoute
   '/escolinha-kids': typeof EscolinhaKidsRoute
+  '/escolinhas': typeof EscolinhasRoute
   '/espera': typeof EsperaRoute
   '/estoque': typeof EstoqueRoute
   '/fat-quadra': typeof FatQuadraRoute
@@ -395,6 +402,7 @@ export interface FileRoutesByTo {
   '/cobrancas': typeof CobrancasRoute
   '/comissao-johny': typeof ComissaoJohnyRoute
   '/escolinha-kids': typeof EscolinhaKidsRoute
+  '/escolinhas': typeof EscolinhasRoute
   '/espera': typeof EsperaRoute
   '/estoque': typeof EstoqueRoute
   '/fat-quadra': typeof FatQuadraRoute
@@ -450,6 +458,7 @@ export interface FileRoutesById {
   '/cobrancas': typeof CobrancasRoute
   '/comissao-johny': typeof ComissaoJohnyRoute
   '/escolinha-kids': typeof EscolinhaKidsRoute
+  '/escolinhas': typeof EscolinhasRoute
   '/espera': typeof EsperaRoute
   '/estoque': typeof EstoqueRoute
   '/fat-quadra': typeof FatQuadraRoute
@@ -507,6 +516,7 @@ export interface FileRouteTypes {
     | '/cobrancas'
     | '/comissao-johny'
     | '/escolinha-kids'
+    | '/escolinhas'
     | '/espera'
     | '/estoque'
     | '/fat-quadra'
@@ -562,6 +572,7 @@ export interface FileRouteTypes {
     | '/cobrancas'
     | '/comissao-johny'
     | '/escolinha-kids'
+    | '/escolinhas'
     | '/espera'
     | '/estoque'
     | '/fat-quadra'
@@ -616,6 +627,7 @@ export interface FileRouteTypes {
     | '/cobrancas'
     | '/comissao-johny'
     | '/escolinha-kids'
+    | '/escolinhas'
     | '/espera'
     | '/estoque'
     | '/fat-quadra'
@@ -672,6 +684,7 @@ export interface RootRouteChildren {
   CobrancasRoute: typeof CobrancasRoute
   ComissaoJohnyRoute: typeof ComissaoJohnyRoute
   EscolinhaKidsRoute: typeof EscolinhaKidsRoute
+  EscolinhasRoute: typeof EscolinhasRoute
   EsperaRoute: typeof EsperaRoute
   EstoqueRoute: typeof EstoqueRoute
   FatQuadraRoute: typeof FatQuadraRoute
@@ -762,6 +775,13 @@ declare module '@tanstack/react-router' {
       path: '/escolinha-kids'
       fullPath: '/escolinha-kids'
       preLoaderRoute: typeof EscolinhaKidsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/escolinhas': {
+      id: '/escolinhas'
+      path: '/escolinhas'
+      fullPath: '/escolinhas'
+      preLoaderRoute: typeof EscolinhasRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/espera': {
@@ -1154,6 +1174,7 @@ const rootRouteChildren: RootRouteChildren = {
   CobrancasRoute: CobrancasRoute,
   ComissaoJohnyRoute: ComissaoJohnyRoute,
   EscolinhaKidsRoute: EscolinhaKidsRoute,
+  EscolinhasRoute: EscolinhasRoute,
   EsperaRoute: EsperaRoute,
   EstoqueRoute: EstoqueRoute,
   FatQuadraRoute: FatQuadraRoute,
