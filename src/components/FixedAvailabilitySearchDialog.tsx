@@ -11,20 +11,10 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { toast } from "sonner";
 import { Copy, Loader2, Plus, Repeat, MessageCircle, X } from "lucide-react";
 import {
-  COURTS,
-  TENNIS_COURT,
   courtShort,
-  isPickleballCourt,
   HOUR_SLOTS,
   courtLabel,
   dateISO,
@@ -33,6 +23,8 @@ import {
   timeToHours,
   weekdayShort,
 } from "@/lib/court-map";
+import { SportFilterToggle } from "@/components/SportFilterToggle";
+import { courtsForSport, sportSuffix, type SportFilter } from "@/lib/sport-filter";
 
 interface ScheduleRow {
   weekday: number;
@@ -60,7 +52,7 @@ export function FixedAvailabilitySearchDialog({
 }) {
   const [groups, setGroups] = useState<WeekdayGroup[]>([{ weekdays: [] }]);
   const [hours, setHours] = useState<number[]>([]);
-  const [courtFilter, setCourtFilter] = useState<"any" | "tenis" | "pickleball">("any");
+  const [courtFilter, setCourtFilter] = useState<SportFilter>("all");
   const [loading, setLoading] = useState(false);
   const [schedules, setSchedules] = useState<ScheduleRow[]>([]);
 
@@ -68,7 +60,7 @@ export function FixedAvailabilitySearchDialog({
     if (open) {
       setGroups([{ weekdays: [] }]);
       setHours([]);
-      setCourtFilter("any");
+      setCourtFilter("all");
       setSchedules([]);
     }
   }, [open]);
@@ -105,12 +97,7 @@ export function FixedAvailabilitySearchDialog({
   const freeCourtsFor = useCallback(
     (weekday: number, hour: number): number[] => {
       const today = dateISO(new Date());
-      const courtsToCheck =
-        courtFilter === "any"
-          ? [...COURTS]
-          : courtFilter === "tenis"
-            ? [TENNIS_COURT]
-            : COURTS.filter((c) => isPickleballCourt(c));
+      const courtsToCheck = courtsForSport(courtFilter);
       return courtsToCheck.filter((c) => {
         const occupied = schedules.some((s) => {
           if (s.weekday !== weekday) return false;
@@ -217,7 +204,7 @@ export function FixedAvailabilitySearchDialog({
         });
         return `*${label}:*\n${lines.join("\n")}`;
       });
-    return `Stadium Rackets — disponibilidade de horário fixo\n\n${sections.join("\n\n")}`;
+    return `Stadium Rackets — disponibilidade de horário fixo${sportSuffix(courtFilter)}\n\n${sections.join("\n\n")}`;
   };
 
   const copyMessage = async () => {
@@ -302,22 +289,7 @@ export function FixedAvailabilitySearchDialog({
             </div>
           </div>
 
-          <div className="space-y-1 w-40">
-            <Label className="text-xs">Quadra</Label>
-            <Select
-              value={courtFilter}
-              onValueChange={(v) => setCourtFilter(v as "any" | "tenis" | "pickleball")}
-            >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="any">Qualquer</SelectItem>
-                <SelectItem value="tenis">Tênis (saibro)</SelectItem>
-                <SelectItem value="pickleball">Pickleball (qualquer)</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+          <SportFilterToggle value={courtFilter} onChange={setCourtFilter} />
 
           <ScrollArea className="h-72 rounded-md border p-3">
             {!hasSelection ? (

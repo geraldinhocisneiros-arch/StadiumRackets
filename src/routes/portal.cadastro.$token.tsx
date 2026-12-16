@@ -56,7 +56,7 @@ function SignupPage() {
       await redeem({ data: { token, login: loginInput, password } });
       setDone(true);
       toast.success("Cadastro concluído");
-      setTimeout(() => navigate({ to: "/portal/login" }), 1500);
+      setTimeout(() => navigate({ to: "/cliente" }), 1500);
     } catch (e: any) {
       toast.error(e?.message ?? "Falha no cadastro");
     } finally {
@@ -84,7 +84,7 @@ function SignupPage() {
           ) : done ? (
             <div className="space-y-3 text-sm">
               <p>Cadastro concluído! Redirecionando para o login…</p>
-              <Link to="/portal/login" className="text-primary underline">Ir agora</Link>
+              <Link to="/cliente" className="text-primary underline">Ir agora</Link>
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">

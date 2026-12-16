@@ -21,6 +21,7 @@ import { useConfirm } from "@/hooks/useConfirm";
 import { Plus, Pencil, Trash2, Loader2, KeyRound, Copy, Check, MessageCircle, CalendarDays } from "lucide-react";
 import { useServerFn } from "@tanstack/react-start";
 import { createTeacherSignupToken } from "@/lib/teachers.functions";
+import { publicSiteOrigin } from "@/lib/portal-origin";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Badge } from "@/components/ui/badge";
@@ -53,6 +54,7 @@ interface Teacher {
   active: boolean;
   user_id: string | null;
   phone: string | null;
+  can_cancel_any_tennis?: boolean;
 }
 
 function ProfessoresPage() {
@@ -112,7 +114,7 @@ function ProfessoresPage() {
               <Plus className="h-4 w-4 mr-2" /> Novo professor
             </Button>
           </DialogTrigger>
-          <TeacherDialog editing={editing} onSaved={load} onClose={() => setOpen(false)} />
+          <TeacherDialog open={open} editing={editing} onSaved={load} onClose={() => setOpen(false)} />
         </Dialog>
       </div>
 
@@ -205,10 +207,12 @@ function ProfessoresPage() {
 }
 
 function TeacherDialog({
+  open,
   editing,
   onSaved,
   onClose,
 }: {
+  open: boolean;
   editing: Teacher | null;
   onSaved: () => void;
   onClose: () => void;
@@ -216,18 +220,29 @@ function TeacherDialog({
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [active, setActive] = useState(true);
+  const [cancelAnyTennis, setCancelAnyTennis] = useState(false);
+  const { isAdmin } = useAuth();
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
+    if (!open) return;
     setName(editing?.name ?? "");
     setPhone(editing?.phone ?? "");
     setActive(editing?.active ?? true);
-  }, [editing]);
+    setCancelAnyTennis(editing?.can_cancel_any_tennis ?? false);
+  }, [editing, open]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
-    const payload = { name: name.trim(), phone: phone.trim() || null, active };
+    // Só admin mexe na permissão de cancelar qualquer aula de tênis (o banco
+    // também bloqueia) — fora do payload pra recepção não esbarrar no bloqueio.
+    const payload = {
+      name: name.trim(),
+      phone: phone.trim() || null,
+      active,
+      ...(isAdmin ? { can_cancel_any_tennis: cancelAnyTennis } : {}),
+    };
     const { error } = editing
       ? await supabase.from("teachers").update(payload).eq("id", editing.id)
       : await supabase.from("teachers").insert(payload);
@@ -263,6 +278,19 @@ function TeacherDialog({
           <Label htmlFor="tactive" className="cursor-pointer">Ativo</Label>
           <Switch id="tactive" checked={active} onCheckedChange={setActive} />
         </div>
+        {isAdmin && (
+          <div className="flex items-center justify-between gap-3 rounded-md border p-3">
+            <div>
+              <Label htmlFor="tcancelany" className="cursor-pointer">
+                Pode cancelar qualquer locação de tênis
+              </Label>
+              <p className="text-xs text-muted-foreground">
+                Inclusive de outros professores ou sem professor. Não vale para pickleball.
+              </p>
+            </div>
+            <Switch id="tcancelany" checked={cancelAnyTennis} onCheckedChange={setCancelAnyTennis} />
+          </div>
+        )}
         <DialogFooter>
           <Button type="submit" disabled={submitting}>
             {submitting && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
@@ -416,7 +444,7 @@ function TeacherAccessDialog({
     setGenerating(true);
     try {
       const r = await createToken({ data: { teacherId: teacher.id } });
-      const url = `${window.location.origin}/professor/cadastro/${r.token}`;
+      const url = `${publicSiteOrigin()}/professor/cadastro/${r.token}`;
       setLink(url);
       setExpiresAt(r.expiresAt);
       onSaved();
@@ -443,7 +471,8 @@ function TeacherAccessDialog({
     if (!teacher || !link) return;
     const msg =
       `Olá ${teacher.name}! Use este link para criar seu acesso ao Stadium Rackets ` +
-      `e gerenciar as aulas dos seus alunos: ${link}`;
+      `e gerenciar as aulas dos seus alunos: ${link}\n\n` +
+      `Depois de criar, entre sempre por ${publicSiteOrigin()}/professor`;
     window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer");
   };
 
