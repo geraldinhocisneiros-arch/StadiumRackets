@@ -37,6 +37,7 @@ import { Loader2, Check, ChevronsUpDown, X, UserPlus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { logAction } from "@/lib/audit";
 import { todayISO, dateISOInRecife, recifeDateToISO, fmtBRL, accentInsensitiveFilter } from "@/lib/format";
+import { dismissPaymentNotification, offerWhatsAppForEditedPayment } from "@/lib/whatsapp";
 import { ClientDialog } from "@/routes/clientes";
 import { calcPrice, weekdayFromYmd, fmtHours, type PriceBand } from "@/lib/pricing";
 import { fetchAll } from "@/lib/fetchAll";
@@ -335,6 +336,20 @@ export function EditPaymentDialog({ paymentId, open, onOpenChange, onSaved }: Ed
       details: { amount: payload.amount, client_id: payload.client_id },
     });
     toast.success("Pagamento atualizado!");
+    // Substitui o aviso de WhatsApp anterior (valor antigo) por um novo.
+    if (payload.client_id) {
+      void offerWhatsAppForEditedPayment(paymentId, {
+        clientId: payload.client_id,
+        amount: payload.amount,
+        accountDirection: payload.account_direction,
+        paidAt: payload.paid_at,
+        startTime: payload.start_time,
+        categoryName: catSel?.name ?? null,
+        received: payload.received,
+      });
+    } else {
+      dismissPaymentNotification(paymentId);
+    }
     onOpenChange(false);
     onSaved?.();
   };
