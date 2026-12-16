@@ -46,37 +46,45 @@ const SCHOOL_LABEL: Record<SchoolName, string> = {
 
 /**
  * Situação do cliente no mês escolhido:
- * - paid:        mensalidade lançada e conta zerada/positiva (em dia).
- * - paid_debt:   mensalidade do mês coberta por pagamentos, mas a conta segue
+ * - paid:        pagamentos do mês cobrem a mensalidade lançada e a conta está
+ *                zerada/positiva (em dia).
+ * - paid_debt:   pagamentos do mês cobrem a mensalidade, mas a conta segue
  *                negativa por outro motivo (dívida anterior ou outro débito).
+ * - covered:     mensalidade lançada, SEM pagamento suficiente no mês, mas a
+ *                conta está zerada/positiva: só um crédito anterior cobriu.
+ *                Pode ser pagamento antecipado de verdade ou um crédito solto
+ *                (ex.: novembro pago sem débito de novembro) — conferir.
  * - paid_nofee:  pagou no mês, mas não há mensalidade lançada na conta
  *                (pagamento antecipado/avulso ou mensalidade não gerada).
  * - partial:     pagou parte da mensalidade e a conta está negativa.
  * - unpaid:      mensalidade lançada, nada pago e conta negativa.
  * - none:        sem mensalidade e sem pagamento no mês.
  */
-type Status = "paid" | "paid_debt" | "paid_nofee" | "partial" | "unpaid" | "none";
+type Status = "paid" | "paid_debt" | "covered" | "paid_nofee" | "partial" | "unpaid" | "none";
 
 const STATUS_LABEL: Record<Status, string> = {
   paid: "Em dia",
   paid_debt: "Pagou o mês (conta negativa)",
+  covered: "Crédito anterior (conferir)",
   paid_nofee: "Pagou (sem mensalidade lançada)",
   partial: "Pagou parte",
   unpaid: "Não pagou",
   none: "Sem movimento",
 };
 
-type Tab = "paid" | "partial" | "unpaid" | "none";
+type Tab = "paid" | "partial" | "unpaid" | "check" | "none";
 
 const TAB_LABEL: Record<Tab, string> = {
   paid: "Pagaram",
   partial: "Pagaram parte",
   unpaid: "Não pagaram",
+  check: "Crédito anterior (conferir)",
   none: "Sem cobrança/pagamento",
 };
 
 function tabOf(s: Status): Tab {
   if (s === "paid" || s === "paid_debt" || s === "paid_nofee") return "paid";
+  if (s === "covered") return "check";
   return s;
 }
 
@@ -139,8 +147,12 @@ function round2(n: number) {
 
 function classify(charged: number, paid: number, balance: number): Status {
   if (charged > 0) {
-    if (balance >= 0) return "paid";
-    if (paid >= charged) return "paid_debt";
+    // Pagou o mês = os pagamentos DO MÊS cobrem a mensalidade. Só o saldo da
+    // conta engana: um crédito solto de um mês anterior (ex.: novembro pago
+    // sem débito de novembro) zera o débito de dezembro sem ninguém ter
+    // pago dezembro. Esses casos vão para "Crédito anterior (conferir)".
+    if (paid >= charged) return balance >= 0 ? "paid" : "paid_debt";
+    if (balance >= 0) return "covered";
     if (paid > 0) return "partial";
     return "unpaid";
   }
@@ -331,7 +343,7 @@ function EscolinhasPage() {
   );
 
   const counts = useMemo(() => {
-    const c: Record<Tab, number> = { paid: 0, partial: 0, unpaid: 0, none: 0 };
+    const c: Record<Tab, number> = { paid: 0, partial: 0, unpaid: 0, check: 0, none: 0 };
     let received = 0;
     for (const r of bySchool) {
       c[tabOf(r.status)]++;
@@ -557,8 +569,11 @@ function EscolinhasPage() {
 
       <div className="space-y-1 text-xs text-muted-foreground">
         <p>
-          <strong>Como ler:</strong> "Em dia" = mensalidade do mês lançada na conta e saldo da conta
-          zerado ou positivo em {fmtDate(cutoff)} (crédito antecipado conta como pago).
+          <strong>Como ler:</strong> "Em dia" = os pagamentos do mês cobrem a mensalidade lançada e
+          o saldo da conta está zerado ou positivo em {fmtDate(cutoff)}. "Crédito anterior
+          (conferir)" = a mensalidade está lançada, ninguém pagou o mês, mas a conta ficou zerada
+          por um crédito antigo — pode ser pagamento adiantado de verdade ou um crédito solto de
+          outro mês; confirme com a família antes de considerar pago.
         </p>
         <p>
           "Pagou (sem mensalidade lançada)" = recebeu no mês, mas a conta não tem débito de
@@ -624,6 +639,7 @@ function StatusBadge({ status }: { status: Status }) {
   const cls: Record<Status, string> = {
     paid: "bg-emerald-100 text-emerald-800 hover:bg-emerald-100",
     paid_debt: "bg-emerald-50 text-emerald-800 hover:bg-emerald-50",
+    covered: "bg-violet-100 text-violet-800 hover:bg-violet-100",
     paid_nofee: "bg-sky-100 text-sky-800 hover:bg-sky-100",
     partial: "bg-amber-100 text-amber-800 hover:bg-amber-100",
     unpaid: "bg-red-100 text-red-800 hover:bg-red-100",
