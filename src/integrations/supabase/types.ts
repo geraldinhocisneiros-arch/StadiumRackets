@@ -4095,6 +4095,18 @@ export type Database = {
         Returns: Json
       }
       teacher_map_bookings: { Args: { _date: string }; Returns: Json }
+      teacher_students_payment_status: {
+        Args: { _teacher_id?: string }
+        Returns: {
+          client_id: string
+          debt_amount: number
+          in_exception: boolean
+          full_name: string
+          last_payment_date: string
+          open_items: number
+          open_since: string
+        }[]
+      }
       teacher_map_schedule_exceptions: {
         Args: { _date: string; _weekday: number }
         Returns: Json
