@@ -2,6 +2,7 @@ import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import {
   LayoutDashboard,
   Users,
+  Baby,
   Tags,
   Receipt,
   BarChart3,
@@ -12,6 +13,7 @@ import {
   Wallet,
   LandPlot,
   AlertOctagon,
+  PhoneCall,
   ShieldCheck,
   CheckSquare,
   Lightbulb,
@@ -19,6 +21,7 @@ import {
   Sparkles,
   DollarSign,
   Package,
+  Store,
   FileText,
   GraduationCap,
   ArrowUp,
@@ -33,6 +36,7 @@ import {
   ChevronDown,
   Settings,
   Repeat,
+  MessageCircle,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useAuth } from "@/hooks/useAuth";
@@ -42,8 +46,9 @@ import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { NotificationsBell } from "@/components/NotificationsBell";
 import { NotificationAckModal } from "@/components/NotificationAckModal";
-import { CourtTidyReminderDialog } from "@/components/CourtTidyReminderDialog";
 import { OpenDebtReminderDialog } from "@/components/OpenDebtReminderDialog";
+import { ClassRollReminderDialog } from "@/components/ClassRollReminderDialog";
+import { CobrancaFollowupReminderDialog } from "@/components/CobrancaFollowupReminderDialog";
 import { NotificationsProvider } from "@/hooks/useNotifications";
 
 interface NavItem {
@@ -67,6 +72,18 @@ const NAV: NavItem[] = [
     icon: Repeat,
     rolesAllowed: ["admin", "diretoria", "recepcionista"],
   },
+  {
+    to: "/turmas",
+    label: "Turmas pickleball",
+    icon: Users,
+    rolesAllowed: ["admin", "diretoria", "recepcionista"],
+  },
+  {
+    to: "/escolinha-kids",
+    label: "Escolinha Kids",
+    icon: Baby,
+    rolesAllowed: ["admin", "diretoria", "recepcionista"],
+  },
   { to: "/financas", label: "Finanças", icon: Wallet, pageKey: "financas" },
   {
     to: "/fechamentos",
@@ -84,6 +101,13 @@ const NAV: NavItem[] = [
     to: "/inadimplentes",
     label: "Inadimplentes",
     icon: AlertOctagon,
+    rolesAllowed: ["diretoria", "recepcionista"],
+    debtInfo: true,
+  },
+  {
+    to: "/cobrancas",
+    label: "Acompanhamento de cobrança",
+    icon: PhoneCall,
     rolesAllowed: ["diretoria", "recepcionista"],
     debtInfo: true,
   },
@@ -113,6 +137,12 @@ const NAV: NavItem[] = [
     icon: ShieldCheck,
     rolesAllowed: ["admin", "diretoria", "recepcionista"],
   },
+  {
+    to: "/whatsapp",
+    label: "Envio WhatsApp",
+    icon: MessageCircle,
+    rolesAllowed: ["admin", "diretoria", "recepcionista"],
+  },
   { to: "/clientes", label: "Clientes", icon: Users, pageKey: "clientes" },
   { to: "/fat-quadra", label: "Fat. quadra", icon: LandPlot, rolesAllowed: ["diretoria"] },
   { to: "/categorias", label: "Categorias", icon: Tags, pageKey: "categorias" },
@@ -125,7 +155,7 @@ const NAV: NavItem[] = [
   { to: "/relatorios", label: "Relatórios", icon: BarChart3, rolesAllowed: ["diretoria"] },
   { to: "/inteligencia", label: "Inteligência", icon: Lightbulb, rolesAllowed: ["diretoria"] },
   { to: "/usuarios", label: "Usuários", icon: UserCog, pageKey: "usuarios" },
-  { to: "/estoque", label: "Estoque", icon: Package, pageKey: "estoque" },
+  { to: "/estoque", label: "Lojinha", icon: Store, pageKey: "estoque" },
   { to: "/limpeza", label: "Limpeza", icon: Sparkles, rolesAllowed: ["diretoria", "limpeza"] },
   {
     to: "/professores",
@@ -138,6 +168,12 @@ const NAV: NavItem[] = [
     label: "Relatório professor",
     icon: GraduationCap,
     rolesAllowed: ["diretoria", "recepcionista"],
+  },
+  {
+    to: "/comissao-johny",
+    label: "Comissão Johny",
+    icon: GraduationCap,
+    rolesAllowed: ["admin", "diretoria"],
   },
   {
     to: "/professores/vinculos",
@@ -195,6 +231,7 @@ const NAV_GROUPS: Array<{
     children: [
       "/professores",
       "/professores/relatorio",
+      "/comissao-johny",
       "/professores/vinculos",
       "/vinculos-professor",
       "/trocas-cliente",
@@ -205,7 +242,13 @@ const NAV_GROUPS: Array<{
     key: "financeiro",
     label: "Financeiro",
     icon: DollarSign,
-    children: ["/inadimplentes", "/escolinhas", "/fechamentos", "/financas"],
+    children: [
+      "/inadimplentes",
+      "/cobrancas",
+      "/escolinhas",
+      "/fechamentos",
+      "/financas",
+    ],
   },
   {
     key: "relatorios",
@@ -823,8 +866,9 @@ export function AppLayout({ children }: { children: ReactNode }) {
             ...(location.pathname === "/caixa" ? ["professor_late_cancel"] : []),
           ]}
         />
-        <CourtTidyReminderDialog enabled={isFrontDeskStaff} />
         <OpenDebtReminderDialog enabled={isFrontDeskStaff && canSeeDebt} />
+        <ClassRollReminderDialog enabled={isFrontDeskStaff} />
+        <CobrancaFollowupReminderDialog enabled={isFrontDeskStaff && canSeeDebt} />
       </div>
     </NotificationsProvider>
   );

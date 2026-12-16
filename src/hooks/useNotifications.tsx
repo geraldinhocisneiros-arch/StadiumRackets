@@ -135,6 +135,11 @@ export function useNotifications(userId: string | null | undefined) {
           // Row targeted to a specific staff user via user_id.
           return !!userId && n.user_id === userId;
         }
+        if (n.kind === "escolinha_fees_generated") {
+          // Mensalidades geradas pelo pg_cron no dia 1: uma linha por
+          // admin/diretoria/recepcionista, direcionada via user_id.
+          return !!userId && n.user_id === userId;
+        }
         if (n.kind === "cleaning_low_stock") {
           // Uma linha por usuário diretoria/limpeza, direcionada via
           // user_id — mesmo padrão de court_waitlist_joined.
