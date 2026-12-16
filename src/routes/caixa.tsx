@@ -23,7 +23,7 @@ import { Badge } from "@/components/ui/badge";
 import { fmtBRL, fmtDateTime, todayISO, normalizeText, dateISOInRecife, recifeDateToISO, dayStartISO, dayEndExclusiveISO } from "@/lib/format";
 import { toast } from "sonner";
 import { useConfirm } from "@/hooks/useConfirm";
-import { offerWhatsAppPaymentNotification, sendWhatsAppPaymentNotification } from "@/lib/whatsapp";
+import { dismissPaymentNotification, offerWhatsAppForEditedPayment, offerWhatsAppPaymentNotification, sendWhatsAppPaymentNotification } from "@/lib/whatsapp";
 import { isEscolinhaCategory, hasReferenceMonth, mensalidadeMonthOptions, currentMonthRef, shortMonthRef } from "@/lib/mensalidade";
 import { isPlayPickleballCategory, PLAYS_PER_MONTH } from "@/lib/play-pickleball";
 import { Plus, Loader2, UserPlus, Pencil, CalendarIcon, Printer, Trash2, X, Paperclip, MessageCircle, HandCoins, Lock } from "lucide-react";
@@ -1091,12 +1091,14 @@ function CaixaPage() {
         // Agrupa por client_id para somar quando o mesmo cliente recebeu múltiplas
         // entradas no mesmo lançamento (improvável, mas seguro).
         const byClient = new Map<string, number>();
+        const idsByClient = new Map<string, string[]>();
         const receivedByClient = new Map<string, boolean>();
         for (const p of inserted) {
           if (!p.client_id) continue;
           // O Play pago junto não entra no valor da mensagem da mensalidade.
           if (form.includePlay && playCategoryId && p.category_id === playCategoryId && p.category_id !== form.categoryId) continue;
           byClient.set(p.client_id, (byClient.get(p.client_id) ?? 0) + (Number(p.amount) || 0));
+          idsByClient.set(p.client_id, [...(idsByClient.get(p.client_id) ?? []), p.id]);
           receivedByClient.set(p.client_id, (receivedByClient.get(p.client_id) ?? true) && !!p.received);
         }
         // A quitação do débito não entra no valor "do lançamento" da
@@ -1119,6 +1121,7 @@ function CaixaPage() {
               categoryName: catName,
               received: receivedByClient.get(clientId) ?? null,
               referenceMonth: isEscolinhaCategory(normalizeCategoryName(catName)) ? form.referenceMonth || null : null,
+              paymentIds: idsByClient.get(clientId),
             },
             (cid) => markClientNotified(cid),
           );
@@ -1333,6 +1336,29 @@ function CaixaPage() {
         details: { amount: payload.amount, client_id: payload.client_id },
       });
       toast.success("Pagamento atualizado!");
+      // Substitui o aviso de WhatsApp anterior (valor antigo) por um novo,
+      // com o valor e o saldo atualizados.
+      if (payload.client_id) {
+        const editedCatName = categories.find((c) => c.id === payload.category_id)?.name ?? null;
+        void offerWhatsAppForEditedPayment(
+          editingId,
+          {
+            clientId: payload.client_id,
+            amount: Number(payload.amount) || 0,
+            accountDirection: payload.account_direction,
+            paidAt: payload.paid_at,
+            startTime: payload.start_time,
+            categoryName: editedCatName,
+            received: payload.received,
+            referenceMonth: isEscolinhaCategory(normalizeCategoryName(editedCatName))
+              ? payload.reference_month || null
+              : null,
+          },
+          (cid) => markClientNotified(cid),
+        );
+      } else {
+        dismissPaymentNotification(editingId);
+      }
       setEditOpen(false);
       setEditingId(null);
       restoreScrollPosition(scrollYBeforeSave);

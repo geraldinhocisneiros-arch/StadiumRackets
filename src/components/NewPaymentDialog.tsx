@@ -357,6 +357,7 @@ export function NewPaymentDialog({ open, onOpenChange, defaultPaidAt, onSaved }:
         accountDirection: payload.account_direction,
         categoryName: cat?.name ?? null,
         received: payload.received,
+        paymentIds: data?.id ? [data.id] : undefined,
       });
     }
   };

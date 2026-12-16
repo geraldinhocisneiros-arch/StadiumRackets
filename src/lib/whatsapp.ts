@@ -21,22 +21,63 @@ function isMobileDevice(): boolean {
   return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
 }
 
+const WHATSAPP_DESTINO_KEY = "sr.whatsapp.destino.v1";
+
 /**
- * Monta o link do WhatsApp com mensagem pré-preenchida. No computador abre
- * direto o WhatsApp Web: pelo wa.me o link podia cair no WhatsApp Desktop,
- * que trocava os emojis da mensagem por "�".
+ * No computador, onde o link abre: "app" (aplicativo do WhatsApp instalado)
+ * ou "web" (WhatsApp Web no navegador). Padrão: app no Mac, web nos demais —
+ * no Windows o aplicativo trocava os emojis da mensagem por "�". Dá para
+ * trocar por computador: localStorage["sr.whatsapp.destino.v1"] = "app" | "web".
+ */
+export function whatsappDestino(): "app" | "web" {
+  if (typeof window === "undefined") return "web";
+  try {
+    const saved = window.localStorage.getItem(WHATSAPP_DESTINO_KEY);
+    if (saved === "app" || saved === "web") return saved;
+  } catch {
+    /* sem localStorage: segue o padrão */
+  }
+  return /Mac/i.test(navigator.platform || navigator.userAgent) ? "app" : "web";
+}
+
+/**
+ * Monta o link do WhatsApp com mensagem pré-preenchida. Celular: wa.me (abre
+ * o app). Computador: aplicativo (whatsapp://) ou WhatsApp Web, conforme
+ * whatsappDestino().
  */
 export function buildWhatsAppUrl(phone: string, message: string): string {
   const text = encodeURIComponent(message);
   if (isMobileDevice()) return `https://wa.me/${phone}?text=${text}`;
+  if (whatsappDestino() === "app") return `whatsapp://send?phone=${phone}&text=${text}`;
   return `https://web.whatsapp.com/send?phone=${phone}&text=${text}`;
 }
 
+/** Converte um link wa.me / WhatsApp Web no equivalente do aplicativo. */
+function toAppUrl(url: string): string {
+  const wa = url.match(/^https:\/\/wa\.me\/(\d*)\?(.*)$/);
+  if (wa) return `whatsapp://send?${wa[1] ? `phone=${wa[1]}&` : ""}${wa[2]}`;
+  const web = url.match(/^https:\/\/web\.whatsapp\.com\/send\?(.*)$/);
+  if (web) return `whatsapp://send?${web[1]}`;
+  return url;
+}
+
 /**
- * Reutiliza a mesma aba/janela nomeada do WhatsApp quando ela foi aberta pelo app.
+ * Abre o WhatsApp. No aplicativo, dispara o link whatsapp:// sem abrir aba
+ * nova; no Web, reutiliza a mesma aba/janela nomeada.
  */
 export function openWhatsApp(url: string) {
-  const whatsappWindow = window.open(url, "stadium_whatsapp_web");
+  const useApp = !isMobileDevice() && whatsappDestino() === "app";
+  const target = useApp ? toAppUrl(url) : url;
+  if (target.startsWith("whatsapp://")) {
+    const a = document.createElement("a");
+    a.href = target;
+    a.rel = "noopener";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    return;
+  }
+  const whatsappWindow = window.open(target, "stadium_whatsapp_web");
   whatsappWindow?.focus();
 }
 
@@ -118,6 +159,10 @@ interface NotifyParams {
   received?: boolean | null;
   /** Mês da mensalidade da escolinha ("2026-11-01"). */
   referenceMonth?: string | null;
+  /** Pagamento(s) a que o aviso se refere — permite substituir o aviso quando o lançamento é editado. */
+  paymentIds?: string[];
+  /** Aviso de um lançamento que foi editado (valor corrigido). */
+  edited?: boolean;
 }
 
 function normCat(name: string | null | undefined): string {
@@ -395,6 +440,9 @@ async function buildNotificationMessage(params: NotifyParams): Promise<
   return { url: buildWhatsAppUrl(phone, message), firstName: recipientFirstName };
 }
 
+/** Aviso de WhatsApp aberto por lançamento (id do pagamento → id do toast). */
+const paymentToastIds = new Map<string, string>();
+
 /**
  * Após registrar um pagamento, oferece um toast com botão "Enviar WhatsApp".
  */
@@ -402,8 +450,17 @@ export async function offerWhatsAppPaymentNotification(
   params: NotifyParams,
   onSent?: (clientId: string) => void,
 ) {
+  // Aviso já aberto para este(s) lançamento(s): o novo o substitui (mesmo id),
+  // em vez de deixar na tela um aviso com o valor antigo.
+  const ids = params.paymentIds ?? [];
+  const toastId =
+    ids.map((i) => paymentToastIds.get(i)).find((t): t is string => !!t) ??
+    (ids[0] ? `wa-pay-${ids[0]}` : `wa-${params.clientId}-${Date.now()}`);
+  ids.forEach((i) => paymentToastIds.set(i, toastId));
+
   const result = await buildNotificationMessage(params);
   if ("error" in result) {
+    toast.dismiss(toastId);
     if (result.error === "Cliente sem telefone cadastrado.") {
       toast.info("Cliente sem telefone cadastrado — não é possível enviar WhatsApp.");
     }
@@ -411,19 +468,50 @@ export async function offerWhatsAppPaymentNotification(
   }
   const { url, firstName } = result;
 
-  toast.success(`Avisar ${firstName} no WhatsApp?`, {
-    id: `wa-${params.clientId}-${Date.now()}`,
-    description: "Clique para enviar a mensagem com o saldo atualizado.",
-    duration: Infinity, // fica até clicar em Enviar ou fechar no X
-    action: {
-      label: "Enviar WhatsApp",
-      onClick: () => {
-        openWhatsApp(url);
-        void logWhatsAppSent(params.clientId, "payment");
-        onSent?.(params.clientId);
+  toast.success(
+    params.edited ? `Avisar ${firstName} (valor corrigido)?` : `Avisar ${firstName} no WhatsApp?`,
+    {
+      id: toastId,
+      description: params.edited
+        ? "Lançamento editado. Clique para enviar a mensagem com o valor e o saldo atualizados."
+        : "Clique para enviar a mensagem com o saldo atualizado.",
+      duration: Infinity, // fica até clicar em Enviar ou fechar no X
+      action: {
+        label: "Enviar WhatsApp",
+        onClick: () => {
+          openWhatsApp(url);
+          void logWhatsAppSent(params.clientId, "payment");
+          onSent?.(params.clientId);
+        },
       },
     },
-  });
+  );
+}
+
+/**
+ * Após EDITAR um lançamento: substitui o aviso anterior (que tinha o valor
+ * antigo) por um novo, com o valor e o saldo atualizados. Se o lançamento
+ * ficou sem cliente ou com valor zero, só fecha o aviso antigo.
+ */
+export async function offerWhatsAppForEditedPayment(
+  paymentId: string,
+  params: Omit<NotifyParams, "paymentIds" | "edited">,
+  onSent?: (clientId: string) => void,
+) {
+  if (!params.clientId || !(params.amount > 0)) {
+    dismissPaymentNotification(paymentId);
+    return;
+  }
+  await offerWhatsAppPaymentNotification(
+    { ...params, paymentIds: [paymentId], edited: true },
+    onSent,
+  );
+}
+
+/** Fecha o aviso de WhatsApp pendente de um lançamento (ex.: valor zerado na edição). */
+export function dismissPaymentNotification(paymentId: string) {
+  const id = paymentToastIds.get(paymentId);
+  if (id) toast.dismiss(id);
 }
 
 /**
