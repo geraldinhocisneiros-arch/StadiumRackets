@@ -88,6 +88,13 @@ const NAV: NavItem[] = [
     debtInfo: true,
   },
   {
+    to: "/escolinhas",
+    label: "Escolinhas",
+    icon: GraduationCap,
+    rolesAllowed: ["admin", "diretoria", "recepcionista"],
+    debtInfo: true,
+  },
+  {
     to: "/relatorio-cobranca",
     label: "Relatório de cobrança",
     icon: BarChart3,
@@ -198,11 +205,7 @@ const NAV_GROUPS: Array<{
     key: "financeiro",
     label: "Financeiro",
     icon: DollarSign,
-    children: [
-      "/inadimplentes",
-      "/fechamentos",
-      "/financas",
-    ],
+    children: ["/inadimplentes", "/escolinhas", "/fechamentos", "/financas"],
   },
   {
     key: "relatorios",
