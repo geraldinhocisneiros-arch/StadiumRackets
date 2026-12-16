@@ -25,6 +25,7 @@ import { Route as InteligenciaRouteImport } from './routes/inteligencia'
 import { Route as LimpezaRouteImport } from './routes/limpeza'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as MapaRouteImport } from './routes/mapa'
+import { Route as MeusAlunosRouteImport } from './routes/meus-alunos'
 import { Route as PendenciasCadastroRouteImport } from './routes/pendencias-cadastro'
 import { Route as PortalRouteImport } from './routes/portal'
 import { Route as PrecosRouteImport } from './routes/precos'
@@ -136,6 +137,11 @@ const LoginRoute = LoginRouteImport.update({
 const MapaRoute = MapaRouteImport.update({
   id: '/mapa',
   path: '/mapa',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MeusAlunosRoute = MeusAlunosRouteImport.update({
+  id: '/meus-alunos',
+  path: '/meus-alunos',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PendenciasCadastroRoute = PendenciasCadastroRouteImport.update({
@@ -318,6 +324,7 @@ export interface FileRoutesByFullPath {
   '/limpeza': typeof LimpezaRoute
   '/login': typeof LoginRoute
   '/mapa': typeof MapaRouteWithChildren
+  '/meus-alunos': typeof MeusAlunosRoute
   '/pendencias-cadastro': typeof PendenciasCadastroRoute
   '/portal': typeof PortalRouteWithChildren
   '/precos': typeof PrecosRoute
@@ -368,6 +375,7 @@ export interface FileRoutesByTo {
   '/limpeza': typeof LimpezaRoute
   '/login': typeof LoginRoute
   '/mapa': typeof MapaRouteWithChildren
+  '/meus-alunos': typeof MeusAlunosRoute
   '/pendencias-cadastro': typeof PendenciasCadastroRoute
   '/precos': typeof PrecosRoute
   '/professores': typeof ProfessoresRouteWithChildren
@@ -418,6 +426,7 @@ export interface FileRoutesById {
   '/limpeza': typeof LimpezaRoute
   '/login': typeof LoginRoute
   '/mapa': typeof MapaRouteWithChildren
+  '/meus-alunos': typeof MeusAlunosRoute
   '/pendencias-cadastro': typeof PendenciasCadastroRoute
   '/portal': typeof PortalRouteWithChildren
   '/precos': typeof PrecosRoute
@@ -470,6 +479,7 @@ export interface FileRouteTypes {
     | '/limpeza'
     | '/login'
     | '/mapa'
+    | '/meus-alunos'
     | '/pendencias-cadastro'
     | '/portal'
     | '/precos'
@@ -520,6 +530,7 @@ export interface FileRouteTypes {
     | '/limpeza'
     | '/login'
     | '/mapa'
+    | '/meus-alunos'
     | '/pendencias-cadastro'
     | '/precos'
     | '/professores'
@@ -569,6 +580,7 @@ export interface FileRouteTypes {
     | '/limpeza'
     | '/login'
     | '/mapa'
+    | '/meus-alunos'
     | '/pendencias-cadastro'
     | '/portal'
     | '/precos'
@@ -620,6 +632,7 @@ export interface RootRouteChildren {
   LimpezaRoute: typeof LimpezaRoute
   LoginRoute: typeof LoginRoute
   MapaRoute: typeof MapaRouteWithChildren
+  MeusAlunosRoute: typeof MeusAlunosRoute
   PendenciasCadastroRoute: typeof PendenciasCadastroRoute
   PortalRoute: typeof PortalRouteWithChildren
   PrecosRoute: typeof PrecosRoute
@@ -753,6 +766,13 @@ declare module '@tanstack/react-router' {
       path: '/mapa'
       fullPath: '/mapa'
       preLoaderRoute: typeof MapaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/meus-alunos': {
+      id: '/meus-alunos'
+      path: '/meus-alunos'
+      fullPath: '/meus-alunos'
+      preLoaderRoute: typeof MeusAlunosRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/pendencias-cadastro': {
@@ -1062,6 +1082,7 @@ const rootRouteChildren: RootRouteChildren = {
   LimpezaRoute: LimpezaRoute,
   LoginRoute: LoginRoute,
   MapaRoute: MapaRouteWithChildren,
+  MeusAlunosRoute: MeusAlunosRoute,
   PendenciasCadastroRoute: PendenciasCadastroRoute,
   PortalRoute: PortalRouteWithChildren,
   PrecosRoute: PrecosRoute,

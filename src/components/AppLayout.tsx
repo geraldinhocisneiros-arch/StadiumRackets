@@ -51,7 +51,7 @@ interface NavItem {
   label: string;
   icon: typeof LayoutDashboard;
   adminOnly?: boolean;
-  rolesAllowed?: Array<"admin" | "recepcionista" | "diretoria" | "limpeza">;
+  rolesAllowed?: Array<"admin" | "recepcionista" | "diretoria" | "limpeza" | "professor">;
   pageKey?: string;
   /** Item com informação de inadimplência — some para quem não pode ver. */
   debtInfo?: boolean;
@@ -61,6 +61,7 @@ const NAV: NavItem[] = [
   { to: "/", label: "Painel", icon: LayoutDashboard, rolesAllowed: ["diretoria"] },
   { to: "/caixa", label: "Caixa", icon: Receipt, pageKey: "caixa" },
   { to: "/mapa", label: "Mapa de quadras", icon: MapIcon, pageKey: "mapa" },
+  { to: "/meus-alunos", label: "Meus alunos", icon: GraduationCap, rolesAllowed: ["professor"] },
   {
     to: "/vagas-fixas",
     label: "Vagas para fixo",
@@ -343,7 +344,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
     () =>
       NAV.filter((n) => {
         if (isLimpezaOnly) return n.to === "/limpeza";
-        if (isProfessor) return n.to === "/mapa";
+        if (isProfessor) return n.to === "/mapa" || n.to === "/meus-alunos";
         if (n.debtInfo && !canSeeDebt) return false;
         if (n.adminOnly) return isAdmin;
         if (n.rolesAllowed) return n.rolesAllowed.some((r) => roles.includes(r));
