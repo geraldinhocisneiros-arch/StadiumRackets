@@ -35,7 +35,7 @@ import { format, startOfMonth, endOfMonth, addDays } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { cn } from "@/lib/utils";
 import { logAction } from "@/lib/audit";
-import { accountEntryIgnoredMessage, isAccountEntryCategory, isSaldoAnterior, isStockCategory, isAvulsoCategoryName } from "@/lib/category";
+import { accountEntryIgnoredMessage, allowsAccountEntry, isAccountEntryCategory, isSaldoAnterior, isStockCategory, isAvulsoCategoryName } from "@/lib/category";
 import { Check, ChevronsUpDown } from "lucide-react";
 import { ClientDialog } from "@/routes/clientes";
 import { useUrlState } from "@/hooks/useUrlState";
@@ -860,7 +860,7 @@ function CaixaPage() {
     }
     const submitCat = categories.find((c) => c.id === form.categoryId);
     const submitCatNorm = normalizeCategoryName(submitCat?.name);
-    if (form.accountDirection && submitCatNorm !== "estorno" && !isAccountEntryCategory(submitCat?.name)) {
+    if (form.accountDirection && submitCatNorm !== "estorno" && !allowsAccountEntry(submitCat, form.accountDirection, form.isPendingPayment)) {
       setForm((f) => ({ ...f, accountDirection: "" }));
       toast.error(accountEntryIgnoredMessage(submitCat?.name) + " Confira e salve de novo.", { duration: 12000 });
       return;
@@ -1283,7 +1283,7 @@ function CaixaPage() {
     const scrollYBeforeSave = window.scrollY;
     const editCat = categories.find((c) => c.id === editForm.categoryId);
     const editCatNorm = normalizeCategoryName(editCat?.name);
-    if (editForm.accountDirection && editCatNorm !== "estorno" && !isAccountEntryCategory(editCat?.name)) {
+    if (editForm.accountDirection && editCatNorm !== "estorno" && !allowsAccountEntry(editCat, editForm.accountDirection, editForm.isPendingPayment)) {
       setEditForm((f) => ({ ...f, accountDirection: "" }));
       toast.error(accountEntryIgnoredMessage(editCat?.name) + " Confira e salve de novo.", { duration: 12000 });
       return;
@@ -1852,7 +1852,7 @@ function CaixaPage() {
               // Categoria nova não movimenta C/C: desmarca o Crédito/Débito
               // que tinha ficado marcado (com o checkbox apagado, a
               // recepção não via e o banco ignorava em silêncio).
-              if (f.accountDirection && !isAccountEntryCategory(cat?.name)) {
+              if (f.accountDirection && !allowsAccountEntry(cat, f.accountDirection, f.isPendingPayment)) {
                 patch.accountDirection = "";
                 toast.warning(accountEntryIgnoredMessage(cat?.name), { duration: 10000 });
               }
@@ -1958,7 +1958,7 @@ function CaixaPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => update({ isPendingPayment: true })}
+                  onClick={() => update({ isPendingPayment: true, ...(f.accountDirection === "debito" ? { accountDirection: "" as const } : {}) })}
                   className={`rounded-md border p-2 text-sm text-left transition ${
                     f.isPendingPayment
                       ? "border-primary bg-primary/10 font-medium"
@@ -2201,6 +2201,8 @@ function CaixaPage() {
           const eligible =
             hasClient &&
             (isAccountEntryCategory(cat?.name) || isEstornoAccount);
+          // Produto da Lojinha: só "Debitar da C/C" (abate da conta do cliente).
+          const productDebitOk = hasClient && isStockCategory(cat) && !f.isPendingPayment;
           return (
             <div className="space-y-2">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -2258,10 +2260,10 @@ function CaixaPage() {
                   <CreditConfirmDialog request={creditAsk} onClose={() => setCreditAsk(null)} />
                 </div>
                 <div
-                  className={`flex items-center gap-2 rounded-md border p-3 ${!eligible || fCatNorm === "credito gympass" || isEstornoAccount ? "opacity-50" : ""}`}
+                  className={`flex items-center gap-2 rounded-md border p-3 ${(!eligible && !productDebitOk) || fCatNorm === "credito gympass" || isEstornoAccount ? "opacity-50" : ""}`}
                 >
                   <Checkbox
-                    disabled={!eligible || fCatNorm === "credito gympass" || isEstornoAccount}
+                    disabled={(!eligible && !productDebitOk) || fCatNorm === "credito gympass" || isEstornoAccount}
                     checked={f.accountDirection === "debito"}
                     onCheckedChange={(v) => {
                       const next = v === true ? "debito" : "";
@@ -2279,7 +2281,13 @@ function CaixaPage() {
 </>
 )}
               </div>
-              {f.accountDirection === "debito" && (
+              {productDebitOk && f.accountDirection === "debito" && (
+                <p className="text-xs text-primary">
+                  O valor do produto será <strong>abatido da conta corrente</strong> do cliente (o
+                  crédito dele cobre; sem crédito, vira débito). O estoque também é baixado.
+                </p>
+              )}
+              {f.accountDirection === "debito" && !productDebitOk && (
                 <p className="text-xs text-muted-foreground">
                   Débito na conta fica em aberto na conta do cliente — não é recebimento. Quando ele
                   pagar, use o botão <strong>Receber</strong> na linha do lançamento.
@@ -2291,7 +2299,7 @@ function CaixaPage() {
                   pendente e entra como débito do cliente (Inadimplentes) até ser recebido.
                 </p>
               )}
-              {!eligible && !isAvulsoCat && (
+              {!eligible && !isAvulsoCat && !productDebitOk && (
                 <p className="text-xs text-muted-foreground">
                   Esta categoria não movimenta a conta corrente. Para quitar ou cobrar débito do cliente use <strong>Pendência avulsa</strong>, <strong>Mensalista</strong>, <strong>Escolinha</strong> ou <strong>Débito avulso</strong>.
                 </p>
