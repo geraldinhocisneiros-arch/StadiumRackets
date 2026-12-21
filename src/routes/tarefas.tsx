@@ -50,6 +50,7 @@ import {
 } from "lucide-react";
 import { dateISO, fmtDateBR } from "@/lib/court-map";
 import { TASK_PEOPLE, RECEPTION_IDS, taskPersonLabel } from "@/lib/task-people";
+import { TASKS_CHANGED_EVENT } from "@/hooks/useOpenTaskCount";
 import { cn } from "@/lib/utils";
 import type { Database } from "@/integrations/supabase/types";
 
@@ -216,6 +217,8 @@ function TarefasPage() {
     setUpdates((updatesRes.data ?? []) as TaskUpdate[]);
     setAssignees((assigneesRes.data ?? []) as { task_id: string; user_id: string }[]);
     setLoading(false);
+    // Atualiza na hora o círculo vermelho do menu (concluir, criar, editar...).
+    window.dispatchEvent(new Event(TASKS_CHANGED_EVENT));
   };
 
   useEffect(() => {

@@ -40,6 +40,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useAuth } from "@/hooks/useAuth";
+import { useOpenTaskCount } from "@/hooks/useOpenTaskCount";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
@@ -544,6 +545,11 @@ export function AppLayout({ children }: { children: ReactNode }) {
 
   const [groupOpen, setGroupOpen] = useState<Record<string, boolean>>({});
 
+  // Tarefas em aberto da pessoa: vira um círculo vermelho ao lado de "Gestão"
+  // (e no botão do menu no celular) até ela concluir.
+  const openTasks = useOpenTaskCount(user?.id, location.pathname);
+  const openTasksLabel = openTasks > 99 ? "99+" : String(openTasks);
+
   const renderNavLink = (
     item: NavItem,
     onNavigate?: () => void,
@@ -567,6 +573,15 @@ export function AppLayout({ children }: { children: ReactNode }) {
       >
         {!nested && <Icon className="h-4 w-4" />}
         {labelOverride ?? item.label}
+        {item.to === "/tarefas" && openTasks > 0 && (
+          <span
+            role="status"
+            aria-label={`${openTasks} tarefa${openTasks > 1 ? "s" : ""} em aberto`}
+            className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1.5 text-xs font-bold leading-none text-white"
+          >
+            {openTasksLabel}
+          </span>
+        )}
       </Link>
     );
   };
@@ -809,9 +824,19 @@ export function AppLayout({ children }: { children: ReactNode }) {
               variant="ghost"
               size="icon"
               onClick={() => setOpen((o) => !o)}
-              className="text-sidebar-foreground"
+              className="relative text-sidebar-foreground"
+              aria-label={
+                openTasks > 0
+                  ? `Menu — ${openTasks} tarefa${openTasks > 1 ? "s" : ""} em aberto`
+                  : "Menu"
+              }
             >
               <Menu className="h-5 w-5" />
+              {openTasks > 0 && (
+                <span className="absolute -right-0.5 -top-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold leading-none text-white">
+                  {openTasksLabel}
+                </span>
+              )}
             </Button>
           </div>
         </div>
