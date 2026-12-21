@@ -5,8 +5,9 @@ import { supabase } from "@/integrations/supabase/client";
 export const TASKS_CHANGED_EVENT = "tasks:changed";
 
 /**
- * Quantas tarefas em aberto ou em andamento a pessoa tem como responsável
- * (principal ou co-responsável). Supervisionar não entra na conta. Atualiza ao
+ * Quantas tarefas em aberto ou em andamento a pessoa tem, como responsável
+ * (principal ou co-responsável) ou como supervisor. Cada tarefa conta uma vez,
+ * mesmo que a pessoa seja responsável e supervisora. Atualiza ao
  * trocar de tela, ao voltar para a aba do navegador, quando a Gestão avisa que
  * algo mudou e a cada minuto (pega tarefa nova passada por outra pessoa).
  */
@@ -22,7 +23,7 @@ export function useOpenTaskCount(userId: string | null | undefined, pathname: st
       .from("task_assignees")
       .select("task_id")
       .eq("user_id", userId);
-    const filter = [`assigned_to.eq.${userId}`];
+    const filter = [`assigned_to.eq.${userId}`, `supervisor_id.eq.${userId}`];
     const ids = (mine ?? []).map((m) => m.task_id);
     if (ids.length) filter.push(`id.in.(${ids.join(",")})`);
     const { count: total, error } = await supabase
