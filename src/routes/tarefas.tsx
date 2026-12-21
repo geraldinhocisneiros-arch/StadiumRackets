@@ -563,6 +563,7 @@ function TarefasPage() {
         profileById={profileById}
         currentUserId={user?.id ?? ""}
         canManage={canManage}
+        canDeleteUpdates={isAdmin}
         onClose={() => setNoteTaskId(null)}
         onSaved={load}
       />
@@ -576,6 +577,7 @@ function NoteDialog({
   profileById,
   currentUserId,
   canManage,
+  canDeleteUpdates,
   onClose,
   onSaved,
 }: {
@@ -584,6 +586,8 @@ function NoteDialog({
   profileById: Map<string, Profile>;
   currentUserId: string;
   canManage: boolean;
+  /** Só admin apaga comentário (o banco também exige). */
+  canDeleteUpdates: boolean;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -804,7 +808,7 @@ function NoteDialog({
                       {profileLabel(profileById.get(u.author_id))}
                     </span>
                     <span>{fmtDateTimeBR(u.created_at)}</span>
-                    {canManage && u.author_id === currentUserId && (
+                    {canDeleteUpdates && (
                       <button
                         type="button"
                         className="ml-auto hover:text-destructive"

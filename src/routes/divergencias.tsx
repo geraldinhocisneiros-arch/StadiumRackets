@@ -35,7 +35,7 @@ import {
 } from "@/components/ui/table";
 import { fmtBRL } from "@/lib/format";
 import { toast } from "sonner";
-import { Eye, Loader2, ArrowLeft } from "lucide-react";
+import { Eye, Loader2, ArrowLeft, AlertTriangle } from "lucide-react";
 import { PAYMENT_METHOD_LABELS as METHOD_LABELS, CLOSING_METHODS } from "@/lib/payment-methods";
 
 export const Route = createFileRoute("/divergencias")({
@@ -55,6 +55,9 @@ interface ClosingRow {
   totals_system: Record<string, number> | null;
   totals_counted: Record<string, number> | null;
   differences: Record<string, number> | null;
+  /** Calculados pelo servidor no momento do fechamento (null nos fechamentos antigos). */
+  server_totals_system: Record<string, number> | null;
+  server_differences: Record<string, number> | null;
   notes: string | null;
 }
 
@@ -63,6 +66,10 @@ interface Row extends ClosingRow {
   responsibleId: string;
   responsibleName: string;
   closedByName: string;
+  /** "Sistema" usado: o do servidor quando existe, senão o gravado pelo navegador. */
+  systemUsed: Record<string, number>;
+  /** O "sistema" que o navegador mandou difere do que o servidor calculou. */
+  systemMismatch: boolean;
   /** Diferença por forma (conferido − sistema). */
   diffs: Record<string, number>;
   /** Soma só das sobras (positivas) e só das faltas (negativas). */
@@ -121,7 +128,7 @@ function DivergenciasPage() {
         const { data, error } = await supabase
           .from("cash_closings")
           .select(
-            "id, closing_date, closed_at, closed_by, cash_user_id, totals_system, totals_counted, differences, notes",
+            "id, closing_date, closed_at, closed_by, cash_user_id, totals_system, totals_counted, differences, server_totals_system, server_differences, notes",
           )
           .gte("closing_date", from)
           .lte("closing_date", to)
@@ -143,12 +150,18 @@ function DivergenciasPage() {
         }
 
         const built: Row[] = list.map((r) => {
-          const sys = r.totals_system ?? {};
+          const clientSys = r.totals_system ?? {};
+          // Fechamentos novos trazem o "sistema" calculado pelo servidor: é ele
+          // que vale, porque o do navegador pode ser adulterado para esconder
+          // divergência. Os antigos só têm o do navegador.
+          const serverSys = r.server_totals_system;
+          const sys = serverSys ?? clientSys;
           const cnt = r.totals_counted ?? {};
           const methods = new Set([
             ...Object.keys(sys),
             ...Object.keys(cnt),
             ...Object.keys(r.differences ?? {}),
+            ...Object.keys(r.server_differences ?? {}),
           ]);
           const diffs: Record<string, number> = {};
           methods.forEach((m) => {
@@ -157,9 +170,14 @@ function DivergenciasPage() {
             const d =
               m in sys || m in cnt
                 ? Number(cnt[m] ?? 0) - Number(sys[m] ?? 0)
-                : Number(r.differences?.[m] ?? 0);
+                : Number((r.server_differences ?? r.differences)?.[m] ?? 0);
             diffs[m] = Number(d.toFixed(2));
           });
+          const systemMismatch =
+            !!serverSys &&
+            Array.from(new Set([...Object.keys(serverSys), ...Object.keys(clientSys)])).some(
+              (m) => Math.abs(Number(serverSys[m] ?? 0) - Number(clientSys[m] ?? 0)) >= EPS,
+            );
           const vals = Object.values(diffs);
           const responsibleId = r.cash_user_id ?? r.closed_by;
           return {
@@ -167,6 +185,8 @@ function DivergenciasPage() {
             responsibleId,
             responsibleName: nameMap[responsibleId] || "—",
             closedByName: nameMap[r.closed_by] || "—",
+            systemUsed: sys,
+            systemMismatch,
             diffs,
             surplus: vals.filter((v) => v > EPS).reduce((s, v) => s + v, 0),
             shortage: vals.filter((v) => v < -EPS).reduce((s, v) => s + v, 0),
@@ -441,6 +461,14 @@ function DivergenciasPage() {
                     <TableRow key={r.id}>
                       <TableCell className="font-medium whitespace-nowrap">
                         {fmtDate(r.closing_date)}
+                        {r.systemMismatch && (
+                          <span
+                            title="O 'sistema' enviado pelo navegador difere do calculado pelo servidor. Vale o do servidor."
+                            className="ml-1 inline-block align-middle"
+                          >
+                            <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
+                          </span>
+                        )}
                       </TableCell>
                       <TableCell>{r.responsibleName}</TableCell>
                       {methodCols.map((m) => (
@@ -525,7 +553,7 @@ function DivergenciasPage() {
                         <TableRow key={m}>
                           <TableCell className="font-medium">{METHOD_LABELS[m] ?? m}</TableCell>
                           <TableCell className="text-right">
-                            {fmtBRL(Number(viewing.totals_system?.[m] ?? 0))}
+                            {fmtBRL(Number(viewing.systemUsed[m] ?? 0))}
                           </TableCell>
                           <TableCell className="text-right">
                             {fmtBRL(Number(viewing.totals_counted?.[m] ?? 0))}
@@ -538,6 +566,17 @@ function DivergenciasPage() {
                   </TableBody>
                 </Table>
               </div>
+              {viewing.systemMismatch && (
+                <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+                  <AlertTriangle className="h-4 w-4 mt-0.5 text-amber-600" />
+                  <div>
+                    O valor de "sistema" enviado pelo navegador no fechamento é diferente do que o
+                    servidor calculou na hora. Os números acima já usam o do servidor. Pode ser um
+                    pagamento lançado enquanto o fechamento estava aberto — ou adulteração: vale
+                    conferir.
+                  </div>
+                </div>
+              )}
               {viewing.notes && (
                 <div className="rounded-md border p-3 text-sm">
                   <div className="text-xs text-muted-foreground mb-1">Observação da recepção</div>

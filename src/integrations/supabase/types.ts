@@ -241,6 +241,8 @@ export type Database = {
           is_demo: boolean
           notes: string | null
           pending_resolved: Json
+          server_differences: Json | null
+          server_totals_system: Json | null
           stock_report: Json | null
           totals_counted: Json
           totals_system: Json
@@ -257,6 +259,8 @@ export type Database = {
           is_demo?: boolean
           notes?: string | null
           pending_resolved?: Json
+          server_differences?: Json | null
+          server_totals_system?: Json | null
           stock_report?: Json | null
           totals_counted?: Json
           totals_system?: Json
@@ -273,6 +277,8 @@ export type Database = {
           is_demo?: boolean
           notes?: string | null
           pending_resolved?: Json
+          server_differences?: Json | null
+          server_totals_system?: Json | null
           stock_report?: Json | null
           totals_counted?: Json
           totals_system?: Json
