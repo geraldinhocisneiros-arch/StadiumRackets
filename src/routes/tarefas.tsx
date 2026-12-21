@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { RequireAuth } from "@/components/RequireAuth";
 import { useAuth } from "@/hooks/useAuth";
@@ -55,6 +55,10 @@ import { cn } from "@/lib/utils";
 import type { Database } from "@/integrations/supabase/types";
 
 export const Route = createFileRoute("/tarefas")({
+  // ?comentarios=<id da tarefa>: abre direto a conversa (vem do aviso "Nova mensagem").
+  validateSearch: (search: Record<string, unknown>): { comentarios?: string } => ({
+    comentarios: typeof search.comentarios === "string" ? search.comentarios : undefined,
+  }),
   head: () => ({ meta: [{ title: "Gestão — Stadium Rackets" }] }),
   component: () => (
     <RequireAuth rolesAllowed={["admin", "diretoria", "recepcionista", "professor"]}>
@@ -89,6 +93,8 @@ interface TaskUpdate {
   author_id: string;
   content: string;
   created_at: string;
+  /** Pessoas marcadas ("@Nome") no comentário. */
+  mentions: string[];
 }
 
 interface Profile {
@@ -173,6 +179,8 @@ function TarefasPage() {
   const [commentsTaskId, setCommentsTaskId] = useState<string | null>(null);
   const [updates, setUpdates] = useState<TaskUpdate[]>([]);
   const [assignees, setAssignees] = useState<{ task_id: string; user_id: string }[]>([]);
+  const { comentarios } = Route.useSearch();
+  const navigate = useNavigate();
 
   // Todos os responsáveis de cada tarefa (o principal, em assigned_to, sempre entra).
   const assigneesByTask = useMemo(() => {
@@ -229,6 +237,23 @@ function TarefasPage() {
   useEffect(() => {
     load();
   }, []);
+
+  // Veio do aviso "Nova mensagem": abre a conversa da tarefa marcada.
+  useEffect(() => {
+    if (!comentarios || loading) return;
+    if (tasks.some((t) => t.id === comentarios)) setCommentsTaskId(comentarios);
+    else toast.error("Não encontrei essa tarefa — ela pode ter sido excluída.");
+    void navigate({ to: "/tarefas", search: {}, replace: true });
+  }, [comentarios, loading, tasks, navigate]);
+
+  // Participa da tarefa (criou, é responsável ou supervisiona). Quem só foi
+  // marcado num comentário lê e comenta, mas não conclui nem muda o prazo.
+  const isParticipant = (t: TaskRow) =>
+    !!user &&
+    (t.created_by === user.id ||
+      t.assigned_to === user.id ||
+      t.supervisor_id === user.id ||
+      (assigneesByTask.get(t.id) ?? []).includes(user.id));
 
   const filtered = useMemo(() => {
     let list = tasks;
@@ -494,17 +519,18 @@ function TarefasPage() {
                       </TableCell>
                       <TableCell>
                         <div className="flex items-center gap-1 justify-end">
-                          {(t.status === "pendente" || t.status === "em_andamento") && (
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              title="Concluir"
-                              disabled={busyId === t.id}
-                              onClick={() => completeTask(t)}
-                            >
-                              <Check className="h-4 w-4 text-emerald-600" />
-                            </Button>
-                          )}
+                          {(t.status === "pendente" || t.status === "em_andamento") &&
+                            (canManage || isParticipant(t)) && (
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                title="Concluir"
+                                disabled={busyId === t.id}
+                                onClick={() => completeTask(t)}
+                              >
+                                <Check className="h-4 w-4 text-emerald-600" />
+                              </Button>
+                            )}
                           {canManage && (t.status === "concluida" || t.status === "cancelada") && (
                             <Button
                               variant="ghost"
@@ -579,6 +605,7 @@ function TarefasPage() {
         profileById={profileById}
         currentUserId={user?.id ?? ""}
         canManage={canManage}
+        canReschedule={!!commentsTask && (canManage || isParticipant(commentsTask))}
         canDeleteUpdates={isAdmin}
         onClose={() => setCommentsTaskId(null)}
         onSaved={load}
@@ -694,6 +721,7 @@ function CommentsDialog({
   profileById,
   currentUserId,
   canManage,
+  canReschedule,
   canDeleteUpdates,
   onClose,
   onSaved,
@@ -703,6 +731,8 @@ function CommentsDialog({
   profileById: Map<string, Profile>;
   currentUserId: string;
   canManage: boolean;
+  /** Quem só foi marcado numa conversa não muda o prazo da tarefa. */
+  canReschedule: boolean;
   /** Só admin apaga comentário (o banco também exige). */
   canDeleteUpdates: boolean;
   onClose: () => void;
@@ -712,17 +742,49 @@ function CommentsDialog({
   const [updateText, setUpdateText] = useState("");
   const [nextDate, setNextDate] = useState("");
   const [posting, setPosting] = useState(false);
+  // Pessoas marcadas neste comentário (recebem o pop-up "Nova mensagem").
+  const [mentioned, setMentioned] = useState<string[]>([]);
+  // Texto digitado depois de um "@", pra sugerir nomes (null = sem sugestão).
+  const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const taskId = task?.id;
 
   // Só reinicia o formulário quando abre outra tarefa — o reload depois de
   // comentar não pode apagar o texto que ainda não foi salvo.
   useEffect(() => {
     setUpdateText("");
+    setMentioned([]);
+    setMentionQuery(null);
     setNextDate(task?.next_followup_at ?? "");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [taskId]);
 
   const updateDirty = updateText.trim() !== "";
+
+  // Quem pode ser marcado: as 5 pessoas da Gestão, menos você mesmo.
+  const mentionable = TASK_PEOPLE.filter((p) => p.id !== currentUserId);
+  const toggleMention = (id: string) =>
+    setMentioned((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
+  const norm = (v: string) =>
+    v
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase();
+  const suggestions =
+    mentionQuery === null
+      ? []
+      : mentionable.filter((p) => norm(p.label).startsWith(norm(mentionQuery)));
+
+  const onTextChange = (value: string) => {
+    setUpdateText(value);
+    // "@" no começo ou depois de espaço/quebra de linha abre as sugestões.
+    const m = /(?:^|\s)@([^\s@]*)$/.exec(value);
+    setMentionQuery(m ? m[1] : null);
+  };
+  const pickMention = (p: { id: string; label: string }) => {
+    setUpdateText((cur) => cur.replace(/(^|\s)@[^\s@]*$/, `$1@${p.label} `));
+    setMentioned((cur) => (cur.includes(p.id) ? cur : [...cur, p.id]));
+    setMentionQuery(null);
+  };
 
   const requestClose = async () => {
     if (updateDirty && !(await confirm("Descartar o comentário que ainda não foi adicionado?")))
@@ -738,7 +800,7 @@ function CommentsDialog({
       return;
     }
     const prevDate = task.next_followup_at ?? "";
-    const dateChanged = nextDate !== prevDate;
+    const dateChanged = canReschedule && nextDate !== prevDate;
     // A mudança de data fica gravada no próprio registro, pra dar pra ver
     // quantas vezes o acompanhamento já foi empurrado pra frente.
     const content = dateChanged
@@ -749,7 +811,7 @@ function CommentsDialog({
     setPosting(true);
     const { error } = await supabase
       .from("task_updates")
-      .insert({ task_id: task.id, author_id: currentUserId, content });
+      .insert({ task_id: task.id, author_id: currentUserId, content, mentions: mentioned });
     if (error) {
       setPosting(false);
       toast.error(error.message);
@@ -769,7 +831,13 @@ function CommentsDialog({
     }
     setPosting(false);
     setUpdateText("");
-    toast.success("Comentário adicionado");
+    setMentioned([]);
+    setMentionQuery(null);
+    toast.success(
+      mentioned.length > 0
+        ? `Comentário adicionado e ${mentioned.length > 1 ? "pessoas avisadas" : "pessoa avisada"}`
+        : "Comentário adicionado",
+    );
     onSaved();
   };
 
@@ -801,44 +869,93 @@ function CommentsDialog({
           <Textarea
             aria-label="Novo comentário"
             value={updateText}
-            onChange={(e) => setUpdateText(e.target.value)}
+            onChange={(e) => onTextChange(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
                 e.preventDefault();
                 postUpdate();
               }
+              if (e.key === "Escape" && mentionQuery !== null) {
+                e.stopPropagation();
+                setMentionQuery(null);
+              }
             }}
-            placeholder="Escreva o que foi feito, o que ainda falta, o que travou..."
+            placeholder="Escreva o que foi feito, o que ainda falta, o que travou... Use @ para marcar alguém."
             rows={3}
           />
-          <div className="flex items-end gap-2 flex-wrap">
-            <div className="space-y-1">
-              <Label htmlFor="next-followup" className="text-xs">
-                {canManage ? "Próximo acompanhamento" : "Prazo para concluir"}
-              </Label>
-              <Input
-                id="next-followup"
-                type="date"
-                className="w-40"
-                value={nextDate}
-                onChange={(e) => setNextDate(e.target.value)}
-              />
+          {suggestions.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 rounded-md border bg-popover p-1.5 shadow-sm">
+              {suggestions.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  // mouseDown (não click) pra o campo de texto não perder o foco antes.
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    pickMention(p);
+                  }}
+                  className="rounded-md px-3 py-1.5 text-sm hover:bg-accent"
+                >
+                  @{p.label}
+                </button>
+              ))}
             </div>
-            {[
-              { label: "+1 dia", days: 1 },
-              { label: "+3 dias", days: 3 },
-              { label: "+1 semana", days: 7 },
-            ].map((o) => (
-              <Button
-                key={o.days}
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setNextDate(addDaysISO(o.days))}
-              >
-                {o.label}
-              </Button>
-            ))}
+          )}
+          <div className="space-y-1">
+            <div className="text-xs text-muted-foreground">
+              Avisar alguém (aparece um pop-up para a pessoa abrir a conversa):
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {mentionable.map((p) => {
+                const on = mentioned.includes(p.id);
+                return (
+                  <Button
+                    key={p.id}
+                    type="button"
+                    size="sm"
+                    variant={on ? "default" : "outline"}
+                    aria-pressed={on}
+                    className="h-9"
+                    onClick={() => toggleMention(p.id)}
+                  >
+                    {on && <Check className="mr-1 h-3.5 w-3.5" />}@{p.label}
+                  </Button>
+                );
+              })}
+            </div>
+          </div>
+          <div className="flex items-end gap-2 flex-wrap">
+            {canReschedule && (
+              <>
+                <div className="space-y-1">
+                  <Label htmlFor="next-followup" className="text-xs">
+                    {canManage ? "Próximo acompanhamento" : "Prazo para concluir"}
+                  </Label>
+                  <Input
+                    id="next-followup"
+                    type="date"
+                    className="w-40"
+                    value={nextDate}
+                    onChange={(e) => setNextDate(e.target.value)}
+                  />
+                </div>
+                {[
+                  { label: "+1 dia", days: 1 },
+                  { label: "+3 dias", days: 3 },
+                  { label: "+1 semana", days: 7 },
+                ].map((o) => (
+                  <Button
+                    key={o.days}
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setNextDate(addDaysISO(o.days))}
+                  >
+                    {o.label}
+                  </Button>
+                ))}
+              </>
+            )}
             <Button
               type="button"
               className="w-full sm:ml-auto sm:w-auto"
@@ -873,7 +990,12 @@ function CommentsDialog({
                       </button>
                     )}
                   </div>
-                  <p className="mt-1 whitespace-pre-wrap">{u.content}</p>
+                  <p className="mt-1 whitespace-pre-wrap break-words">{u.content}</p>
+                  {(u.mentions ?? []).length > 0 && (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Avisou: {u.mentions.map((id) => taskPersonLabel(id) ?? "—").join(", ")}
+                    </p>
+                  )}
                 </li>
               ))}
             </ul>
