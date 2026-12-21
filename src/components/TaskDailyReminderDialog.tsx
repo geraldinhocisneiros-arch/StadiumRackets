@@ -12,6 +12,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { useNotificationsContext } from "@/hooks/useNotifications";
 import { dateISO, fmtDateBR } from "@/lib/court-map";
 import { taskPersonLabel } from "@/lib/task-people";
 
@@ -48,11 +49,20 @@ function daysBetween(fromISO: string, toISO: string): number {
 export function TaskDailyReminderDialog({
   enabled,
   currentPath,
+  ackExcludeKinds = [],
 }: {
   enabled: boolean;
   currentPath: string;
+  /** Tipos de aviso que não abrem pop-up de ciência (mesma lista do NotificationAckModal). */
+  ackExcludeKinds?: string[];
 }) {
   const { user } = useAuth();
+  const { items: notifications } = useNotificationsContext();
+  // Nunca dois pop-ups juntos: se há aviso aguardando ciência (ex.: "Nova tarefa
+  // adicionada"), este espera a vez e aparece assim que a pessoa dá o "OK".
+  const waitingAck = notifications.some(
+    (n) => n.requires_ack && !n.read_at && !ackExcludeKinds.includes(n.kind),
+  );
   const navigate = useNavigate();
   const [tasks, setTasks] = useState<ReminderTask[]>([]);
   const [open, setOpen] = useState(false);
@@ -131,7 +141,7 @@ export function TaskDailyReminderDialog({
   };
 
   // Na própria Gestão ela já está vendo as tarefas.
-  if (!open || currentPath === "/tarefas") return null;
+  if (!open || waitingAck || currentPath === "/tarefas") return null;
 
   const today = dateISO(new Date());
   const mineTasks = tasks.filter((t) => !t.supervisedOnly);
