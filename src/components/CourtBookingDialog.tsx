@@ -3482,6 +3482,7 @@ export function CourtBookingDialog({
                 <Button
                   type="button"
                   variant="outline"
+                  className="border-yellow-500 bg-yellow-300 font-semibold text-yellow-950 hover:bg-yellow-400 hover:text-yellow-950"
                   onClick={() => setViewShowPlayers((v) => !v)}
                 >
                   Jogadores (dividir quadra)
@@ -5155,8 +5156,8 @@ export function BookingParticipantsPanel({
   };
 
   const swapPicker = (
-    <div className="flex items-center gap-1">
-      <div className="w-40">
+    <div className="flex w-full flex-wrap items-center gap-1 sm:w-auto sm:flex-nowrap">
+      <div className="w-full sm:w-40">
         <ClientCombobox
           clients={clients}
           value={swapValue}
@@ -5201,7 +5202,7 @@ export function BookingParticipantsPanel({
           <Label className="text-sm">Jogadores desta locação</Label>
           <ul className="mt-1 space-y-1">
             {mainClientId && (
-              <li className="flex items-center justify-between gap-2 text-sm">
+              <li className="flex flex-wrap items-center justify-between gap-2 text-sm">
                 <span>
                   {mainClientName ?? "—"}{" "}
                   <span className="text-xs text-muted-foreground">(titular)</span>
@@ -5225,8 +5226,11 @@ export function BookingParticipantsPanel({
               </li>
             )}
             {currentParticipants.map((p) => (
-              <li key={p.client_id} className="flex items-center justify-between gap-2 text-sm">
-                <span>{p.full_name}</span>
+              <li
+                key={p.client_id}
+                className="flex flex-wrap items-center justify-between gap-2 text-sm"
+              >
+                <span className="min-w-0 break-words">{p.full_name}</span>
                 {swapTarget === p.client_id ? (
                   swapPicker
                 ) : (
@@ -5256,8 +5260,8 @@ export function BookingParticipantsPanel({
 
       <div>
         <Label className="text-sm">Adicionar participante</Label>
-        <div className="flex gap-2 mt-2">
-          <div className="flex-1">
+        <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+          <div className="min-w-0 sm:flex-1">
             <ClientCombobox
               clients={clients}
               value={newParticipant}
@@ -5272,7 +5276,12 @@ export function BookingParticipantsPanel({
               placeholder="Adicionar cliente"
             />
           </div>
-          <Button type="button" size="sm" onClick={addParticipant} disabled={!newParticipant || saving}>
+          <Button
+            type="button"
+            onClick={addParticipant}
+            disabled={!newParticipant || saving}
+            className="h-11 w-full shrink-0 sm:h-9 sm:w-auto"
+          >
             Adicionar
           </Button>
         </div>

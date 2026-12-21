@@ -129,7 +129,9 @@ export function ClientCombobox({
               variant="outline"
               role="combobox"
               className={cn(
-                "flex-1 justify-between font-normal",
+                // min-w-0: sem isso o nome longo + categoria alarga o campo e
+                // empurra o botão ao lado para fora da tela no celular.
+                "min-w-0 flex-1 justify-between font-normal",
                 !selected && "text-muted-foreground",
               )}
             >
