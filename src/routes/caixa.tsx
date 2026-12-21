@@ -667,7 +667,7 @@ function CaixaPage() {
     // no próprio cliente (0 = valor cheio).
     const clientDiscount = Number(c.default_discount_percent) || 0;
     // Só aplica desconto se a categoria SELECIONADA no form for mensalista
-    // E não for crédito em C/C (creditar na conta corrente não tem desconto).
+    // E não for crédito em C/C (adicionar na conta corrente não tem desconto).
     // Se o usuário digitou o valor manualmente, assume que já é o valor final
     // e não auto-aplica desconto (evita duplicar).
     const isMensalistaSelecionada = currentCatNorm === "mensalista";
@@ -2201,7 +2201,7 @@ function CaixaPage() {
           const eligible =
             hasClient &&
             (isAccountEntryCategory(cat?.name) || isEstornoAccount);
-          // Produto da Lojinha: só "Debitar da C/C" (abate da conta do cliente).
+          // Produto da Lojinha: só "Retirar da conta corrente" (abate da conta do cliente).
           const productDebitOk = hasClient && isStockCategory(cat) && !f.isPendingPayment;
           return (
             <div className="space-y-2">
@@ -2256,7 +2256,7 @@ function CaixaPage() {
                       apply();
                     }}
                   />
-                  <Label className="cursor-pointer font-normal text-center leading-tight">Creditar na<br />C/C</Label>
+                  <Label className="cursor-pointer font-normal text-center leading-tight">Adicionar na<br />conta corrente</Label>
                   <CreditConfirmDialog request={creditAsk} onClose={() => setCreditAsk(null)} />
                 </div>
                 <div
@@ -2276,7 +2276,7 @@ function CaixaPage() {
                       }
                     }}
                   />
-                  <Label className="cursor-pointer font-normal text-center leading-tight">Debitar da<br />C/C</Label>
+                  <Label className="cursor-pointer font-normal text-center leading-tight">Retirar da<br />conta corrente</Label>
                 </div>
 </>
 )}

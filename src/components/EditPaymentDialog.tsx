@@ -257,7 +257,7 @@ export function EditPaymentDialog({ paymentId, open, onOpenChange, onSaved }: Ed
     }
     // Crédito em C/C de mensalista é saldo ADIANTADO (ex.: mensalidade).
     // Locação paga na hora tem quadra/horário e deve ser só "Pagamento
-    // recebido" — creditar geraria saldo que não existe.
+    // recebido" — adicionar na conta corrente geraria saldo que não existe.
     if (catSelNorm === "mensalista" && form.accountDirection === "credito" && (form.court || form.startTime)) {
       toast.error(MENSALISTA_CREDITO_COM_QUADRA_MSG, { duration: 10000 });
       return;
@@ -367,7 +367,7 @@ export function EditPaymentDialog({ paymentId, open, onOpenChange, onSaved }: Ed
   const eligible =
     !!form.clientId &&
     (isAccountEntryCategory(catNorm) || isEstorno);
-  // Produto da Lojinha: só "Debitar da C/C" (abate da conta do cliente).
+  // Produto da Lojinha: só "Retirar da conta corrente" (abate da conta do cliente).
   const productDebitOk = !!form.clientId && isStockCat && !form.isPendingPayment;
   const isCommissionable = catNorm === "mensalista";
   const isMensalistaDebito = catNorm === "mensalista" && form.accountDirection === "debito";
@@ -837,7 +837,7 @@ export function EditPaymentDialog({ paymentId, open, onOpenChange, onSaved }: Ed
                         apply();
                       }}
                     />
-                    <Label className="cursor-pointer font-normal text-center leading-tight">Creditar na<br />C/C</Label>
+                    <Label className="cursor-pointer font-normal text-center leading-tight">Adicionar na<br />conta corrente</Label>
                     <CreditConfirmDialog request={creditAsk} onClose={() => setCreditAsk(null)} />
                   </div>
                   <div
@@ -852,14 +852,14 @@ export function EditPaymentDialog({ paymentId, open, onOpenChange, onSaved }: Ed
                         update(v === true ? { accountDirection: "debito", received: false } : { accountDirection: "" })
                       }
                     />
-                    <Label className="cursor-pointer font-normal text-center leading-tight">Debitar da<br />C/C</Label>
+                    <Label className="cursor-pointer font-normal text-center leading-tight">Retirar da<br />conta corrente</Label>
                   </div>
 </>
 )}
                 </div>
                 {productDebitOk && (
                   <p className={`text-xs ${form.accountDirection === "debito" ? "text-primary" : "text-muted-foreground"}`}>
-                    Cliente quer abater da conta corrente? Marque <strong>Debitar da C/C</strong>: o valor
+                    Cliente quer abater da conta corrente? Marque <strong>Retirar da conta corrente</strong>: o valor
                     do produto sai do saldo dele (o crédito cobre; sem crédito, vira débito).
                   </p>
                 )}

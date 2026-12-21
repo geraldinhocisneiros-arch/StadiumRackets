@@ -57,4 +57,4 @@ export function closingRows(totals: Record<string, number>): string[] {
 }
 
 export const MENSALISTA_CREDITO_COM_QUADRA_MSG =
-  'Locação paga na hora não vai para a conta corrente. Desmarque "Creditar na C/C" e deixe só "Pagamento recebido". Crédito é só para saldo adiantado, sem quadra/horário.';
+  'Locação paga na hora não vai para a conta corrente. Desmarque "Adicionar na conta corrente" e deixe só "Pagamento recebido". Crédito é só para saldo adiantado, sem quadra/horário.';
