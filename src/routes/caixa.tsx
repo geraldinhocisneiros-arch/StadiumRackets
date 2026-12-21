@@ -667,7 +667,7 @@ function CaixaPage() {
     // no próprio cliente (0 = valor cheio).
     const clientDiscount = Number(c.default_discount_percent) || 0;
     // Só aplica desconto se a categoria SELECIONADA no form for mensalista
-    // E não for crédito em C/C (creditar na conta corrente não tem desconto).
+    // E não for crédito em C/C (adicionar na conta corrente não tem desconto).
     // Se o usuário digitou o valor manualmente, assume que já é o valor final
     // e não auto-aplica desconto (evita duplicar).
     const isMensalistaSelecionada = currentCatNorm === "mensalista";
@@ -1513,7 +1513,7 @@ function CaixaPage() {
           <td>${esc(p.start_time?.slice(0, 5) ?? "—")}</td>
           <td>${esc(p.end_time?.slice(0, 5) ?? "—")}</td>
           <td>${esc(methodLabel(p.method))}</td>
-          <td>${esc(p.to_account && p.received === false ? "C/C" : p.received ? "Recebido" : "Pendente")}${p.to_account && p.received === true ? " / C.C." : ""}</td>
+          <td>${esc(p.to_account && p.received === false ? "Conta corrente" : p.received ? "Recebido" : "Pendente")}${p.to_account && p.received === true ? " / Conta corrente" : ""}</td>
           <td style="text-align:right">${esc(fmtBRL(eff))}${passthrough > 0 ? `<br><span style="font-size:10px;color:#666">bruto ${esc(fmtBRL(Number(p.amount)))} − ${esc(fmtBRL(passthrough))} repasse</span>` : ""}</td>
         </tr>`;
       })
@@ -2201,7 +2201,7 @@ function CaixaPage() {
           const eligible =
             hasClient &&
             (isAccountEntryCategory(cat?.name) || isEstornoAccount);
-          // Produto da Lojinha: só "Debitar da C/C" (abate da conta do cliente).
+          // Produto da Lojinha: só "Retirar da conta corrente" (abate da conta do cliente).
           const productDebitOk = hasClient && isStockCategory(cat) && !f.isPendingPayment;
           return (
             <div className="space-y-2">
@@ -2256,7 +2256,7 @@ function CaixaPage() {
                       apply();
                     }}
                   />
-                  <Label className="cursor-pointer font-normal text-center leading-tight">Creditar na<br />C/C</Label>
+                  <Label className="cursor-pointer font-normal text-center leading-tight">Adicionar na<br />conta corrente</Label>
                   <CreditConfirmDialog request={creditAsk} onClose={() => setCreditAsk(null)} />
                 </div>
                 <div
@@ -2276,7 +2276,7 @@ function CaixaPage() {
                       }
                     }}
                   />
-                  <Label className="cursor-pointer font-normal text-center leading-tight">Debitar da<br />C/C</Label>
+                  <Label className="cursor-pointer font-normal text-center leading-tight">Retirar da<br />conta corrente</Label>
                 </div>
 </>
 )}
@@ -2615,14 +2615,14 @@ function CaixaPage() {
                         <div className="flex flex-col gap-1">
                           {isAE ? (
                             <Badge variant="outline" title={p.notes ?? undefined}>
-                              {p.account_direction === "credito" ? "Crédito C/C" : "Débito C/C"}
+                              {p.account_direction === "credito" ? "Adicionado na conta corrente" : "Retirado da conta corrente"}
                             </Badge>
                           ) : p.to_account && p.received === false ? (
-                            <Badge variant="secondary">C/C</Badge>
+                            <Badge variant="secondary">Conta corrente</Badge>
                           ) : (
                             <>
                               {p.received ? <Badge>Recebido</Badge> : <Badge variant="outline">Pendente</Badge>}
-                              {p.to_account && <Badge variant="secondary">C/C</Badge>}
+                              {p.to_account && <Badge variant="secondary">Conta corrente</Badge>}
                             </>
                           )}
                         </div>

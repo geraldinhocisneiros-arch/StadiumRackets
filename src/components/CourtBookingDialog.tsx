@@ -3679,7 +3679,7 @@ export function CourtBookingDialog({
                             if (v === true) setPayReceived(false);
                           }}
                         />
-                        Debitar da conta corrente
+                        Retirar da conta corrente
                       </label>
                       )}
                       <label className="flex items-center gap-2 text-sm">
@@ -4402,7 +4402,7 @@ noAccount={isAvulsoCat}
                             if (v === true) setPayReceived(false);
                           }}
                         />
-                        Debitar da conta corrente
+                        Retirar da conta corrente
                       </label>
                       )}
                       <label className="flex items-center gap-2 text-sm">
@@ -4533,7 +4533,7 @@ noAccount={isAvulsoCat}
                                 if (v === true) setPayReceived2(false);
                               }}
                             />
-                            Debitar da conta corrente
+                            Retirar da conta corrente
                           </label>
                           )}
                           <label className="flex items-center gap-2 text-sm">
@@ -4944,7 +4944,7 @@ function EditBookingForm(props: {
                 if (v === true) props.setPayReceived(false);
               }}
             />
-            Debitar da conta corrente
+            Retirar da conta corrente
           </label>
           )}
           <label className="flex items-center gap-2 text-sm">

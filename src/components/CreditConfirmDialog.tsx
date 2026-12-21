@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 
-// Pergunta feita toda vez que a recepção marca "Creditar na conta corrente".
+// Pergunta feita toda vez que a recepção marca "Adicionar na conta corrente".
 // O erro comum: mensalista joga, paga na hora, e a recepcionista credita —
 // o dinheiro entra no caixa E vira saldo a favor (saldo que não existe).
 // Crédito só é certo quando paga algo que já está na conta (débito em
@@ -136,7 +136,7 @@ export function CreditConfirmDialog({ request, onClose }: Props) {
               </div>
               {noDebt && (
                 <p className="rounded-md bg-amber-500/15 p-2 text-amber-800 dark:text-amber-300">
-                  Esse cliente <strong>não tem débito em aberto</strong>. Se você creditar
+                  Esse cliente <strong>não tem débito em aberto</strong>. Se você adicionar
                   {request.amount > 0 ? ` ${fmtBRL(request.amount)}` : ""}, vira{" "}
                   <strong>saldo a favor</strong> para ele jogar depois.
                 </p>

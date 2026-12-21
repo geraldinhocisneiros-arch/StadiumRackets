@@ -70,7 +70,7 @@ export const effectiveClientDiscount = (
     { default_discount_percent?: number | null; category_name?: string | null } | null | undefined,
 ): number => Number(client?.default_discount_percent) || 0;
 
-// Categorias cujo lançamento no Caixa com "Creditar/Debitar da C/C" gera
+// Categorias cujo lançamento no Caixa com "Adicionar na / Retirar da conta corrente" gera
 // movimento na conta corrente do cliente. Precisa bater com a lista das
 // funções payment_to_account_entry / payment_update_account_entry no banco:
 // fora dela o pagamento entra no Caixa, mas a conta corrente é ignorada em
@@ -115,7 +115,7 @@ export const allowsAccountEntry = (
   isAccountEntryCategory(cat?.name) || isProductAccountDebit(cat, direction, isPendingPayment);
 
 export const accountEntryIgnoredMessage = (categoryName: string | null | undefined): string =>
-  `A categoria "${categoryName ?? ""}" não movimenta a conta corrente — o Crédito/Débito em C/C foi desmarcado. ` +
+  `A categoria "${categoryName ?? ""}" não movimenta a conta corrente — a opção de conta corrente (Adicionar/Retirar) foi desmarcada. ` +
   `Se o objetivo é quitar ou cobrar um débito do cliente, use "Pendência avulsa" (ou a categoria do plano).`;
 
 // Aluno de escolinha (cadastro em "Escolinha Tenis" / "Escolinha Pickleball")
