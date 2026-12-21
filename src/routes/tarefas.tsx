@@ -54,7 +54,7 @@ import type { Database } from "@/integrations/supabase/types";
 export const Route = createFileRoute("/tarefas")({
   head: () => ({ meta: [{ title: "Gestão — Stadium Rackets" }] }),
   component: () => (
-    <RequireAuth rolesAllowed={["admin", "diretoria"]}>
+    <RequireAuth rolesAllowed={["admin", "diretoria", "recepcionista"]}>
       <TarefasPage />
     </RequireAuth>
   ),
@@ -152,7 +152,10 @@ function profileLabel(p: Profile | undefined): string {
 type FilterTab = "abertas" | "todas" | "concluidas";
 
 function TarefasPage() {
-  const { user } = useAuth();
+  const { user, isAdmin, isDiretoria } = useAuth();
+  // Admin/diretoria criam e gerenciam tarefas. A recepcionista só enxerga as
+  // dela (o banco já filtra por responsável/criador): conclui, comenta e adia.
+  const canManage = isAdmin || isDiretoria;
   const [tasks, setTasks] = useState<TaskRow[]>([]);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [loading, setLoading] = useState(true);
@@ -301,29 +304,35 @@ function TarefasPage() {
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Gestão</h1>
-          <p className="text-muted-foreground">Tarefas internas, recorrentes ou pontuais</p>
+          <p className="text-muted-foreground">
+            {canManage
+              ? "Tarefas internas, recorrentes ou pontuais"
+              : "Tarefas direcionadas a você. Clique na tarefa para registrar o andamento ou pedir mais prazo."}
+          </p>
         </div>
-        <Dialog
-          open={open}
-          onOpenChange={(v) => {
-            setOpen(v);
-            if (!v) setEditing(null);
-          }}
-        >
-          <DialogTrigger asChild>
-            <Button onClick={() => setEditing(null)}>
-              <Plus className="h-4 w-4 mr-2" /> Nova tarefa
-            </Button>
-          </DialogTrigger>
-          <TaskDialog
+        {canManage && (
+          <Dialog
             open={open}
-            editing={editing}
-            profiles={profiles}
-            currentUserId={user?.id ?? ""}
-            onSaved={load}
-            onClose={() => setOpen(false)}
-          />
-        </Dialog>
+            onOpenChange={(v) => {
+              setOpen(v);
+              if (!v) setEditing(null);
+            }}
+          >
+            <DialogTrigger asChild>
+              <Button onClick={() => setEditing(null)}>
+                <Plus className="h-4 w-4 mr-2" /> Nova tarefa
+              </Button>
+            </DialogTrigger>
+            <TaskDialog
+              open={open}
+              editing={editing}
+              profiles={profiles}
+              currentUserId={user?.id ?? ""}
+              onSaved={load}
+              onClose={() => setOpen(false)}
+            />
+          </Dialog>
+        )}
       </div>
 
       <div className="flex items-center justify-between gap-4 flex-wrap">
@@ -334,10 +343,12 @@ function TarefasPage() {
             <TabsTrigger value="concluidas">Concluídas/canceladas</TabsTrigger>
           </TabsList>
         </Tabs>
-        <label className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Switch checked={onlyMine} onCheckedChange={setOnlyMine} />
-          Só minhas tarefas
-        </label>
+        {canManage && (
+          <label className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Switch checked={onlyMine} onCheckedChange={setOnlyMine} />
+            Só minhas tarefas
+          </label>
+        )}
       </div>
 
       <Card>
@@ -444,7 +455,7 @@ function TarefasPage() {
                               <Check className="h-4 w-4 text-emerald-600" />
                             </Button>
                           )}
-                          {(t.status === "concluida" || t.status === "cancelada") && (
+                          {canManage && (t.status === "concluida" || t.status === "cancelada") && (
                             <Button
                               variant="ghost"
                               size="icon"
@@ -455,41 +466,46 @@ function TarefasPage() {
                               <RotateCcw className="h-4 w-4" />
                             </Button>
                           )}
-                          {(t.status === "pendente" || t.status === "em_andamento") && (
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              title="Cancelar"
-                              disabled={busyId === t.id}
-                              onClick={() => cancelTask(t)}
-                            >
-                              <X className="h-4 w-4 text-muted-foreground" />
-                            </Button>
-                          )}
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            title="Editar"
-                            onClick={() => {
-                              setEditing(t);
-                              setOpen(true);
-                            }}
-                          >
-                            <Pencil className="h-4 w-4" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            title="Excluir"
-                            disabled={busyId === t.id}
-                            onClick={() => deleteTask(t)}
-                          >
-                            {busyId === t.id ? (
-                              <Loader2 className="h-4 w-4 animate-spin" />
-                            ) : (
-                              <Trash2 className="h-4 w-4 text-destructive" />
+                          {canManage &&
+                            (t.status === "pendente" || t.status === "em_andamento") && (
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                title="Cancelar"
+                                disabled={busyId === t.id}
+                                onClick={() => cancelTask(t)}
+                              >
+                                <X className="h-4 w-4 text-muted-foreground" />
+                              </Button>
                             )}
-                          </Button>
+                          {canManage && (
+                            <>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                title="Editar"
+                                onClick={() => {
+                                  setEditing(t);
+                                  setOpen(true);
+                                }}
+                              >
+                                <Pencil className="h-4 w-4" />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                title="Excluir"
+                                disabled={busyId === t.id}
+                                onClick={() => deleteTask(t)}
+                              >
+                                {busyId === t.id ? (
+                                  <Loader2 className="h-4 w-4 animate-spin" />
+                                ) : (
+                                  <Trash2 className="h-4 w-4 text-destructive" />
+                                )}
+                              </Button>
+                            </>
+                          )}
                         </div>
                       </TableCell>
                     </TableRow>
@@ -506,6 +522,7 @@ function TarefasPage() {
         updates={noteTask ? (updatesByTask.get(noteTask.id) ?? []) : []}
         profileById={profileById}
         currentUserId={user?.id ?? ""}
+        canManage={canManage}
         onClose={() => setNoteTaskId(null)}
         onSaved={load}
       />
@@ -518,6 +535,7 @@ function NoteDialog({
   updates,
   profileById,
   currentUserId,
+  canManage,
   onClose,
   onSaved,
 }: {
@@ -525,6 +543,7 @@ function NoteDialog({
   updates: TaskUpdate[];
   profileById: Map<string, Profile>;
   currentUserId: string;
+  canManage: boolean;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -644,6 +663,7 @@ function NoteDialog({
           aria-label="Título"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
+          readOnly={!canManage}
           className="text-lg font-semibold border-0 shadow-none px-0 focus-visible:ring-0"
         />
         <Textarea
@@ -657,17 +677,20 @@ function NoteDialog({
             }
           }}
           placeholder="Escreva aqui..."
+          readOnly={!canManage}
           className="min-h-[20vh] text-base leading-relaxed resize-y"
         />
-        <DialogFooter className="items-center gap-2">
-          <span className="text-xs text-muted-foreground mr-auto">
-            {dirty ? "Alterações não salvas · Ctrl/⌘ + Enter para salvar" : "Sem alterações"}
-          </span>
-          <Button type="button" onClick={save} disabled={submitting || !dirty}>
-            {submitting && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-            Salvar
-          </Button>
-        </DialogFooter>
+        {canManage && (
+          <DialogFooter className="items-center gap-2">
+            <span className="text-xs text-muted-foreground mr-auto">
+              {dirty ? "Alterações não salvas · Ctrl/⌘ + Enter para salvar" : "Sem alterações"}
+            </span>
+            <Button type="button" onClick={save} disabled={submitting || !dirty}>
+              {submitting && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+              Salvar
+            </Button>
+          </DialogFooter>
+        )}
 
         <div className="border-t pt-4 space-y-3">
           <div className="flex items-center gap-2">
@@ -696,7 +719,7 @@ function NoteDialog({
           <div className="flex items-end gap-2 flex-wrap">
             <div className="space-y-1">
               <Label htmlFor="next-followup" className="text-xs">
-                Próximo acompanhamento
+                {canManage ? "Próximo acompanhamento" : "Prazo para concluir"}
               </Label>
               <Input
                 id="next-followup"
@@ -741,7 +764,7 @@ function NoteDialog({
                       {profileLabel(profileById.get(u.author_id))}
                     </span>
                     <span>{fmtDateTimeBR(u.created_at)}</span>
-                    {u.author_id === currentUserId && (
+                    {canManage && u.author_id === currentUserId && (
                       <button
                         type="button"
                         className="ml-auto hover:text-destructive"
