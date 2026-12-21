@@ -150,8 +150,9 @@ export function useNotifications(userId: string | null | undefined) {
           // Exceções): esses avisos não aparecem mais no sino nem como pop-up.
           return false;
         }
-        if (n.kind === "task_assigned") {
-          // "Nova tarefa adicionada": uma linha por responsável, direcionada
+        if (n.kind === "task_assigned" || n.kind === "task_comment_mention") {
+          // "Nova tarefa adicionada" / "Nova mensagem na Gestão" (alguém marcou
+          // você num comentário): uma linha por pessoa, direcionada
           // via user_id. A equipe enxerga todas as linhas da tabela, então sem
           // este caso cada pessoa veria o aviso dos outros.
           return !!userId && n.user_id === userId;

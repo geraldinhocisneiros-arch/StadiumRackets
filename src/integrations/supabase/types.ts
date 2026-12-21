@@ -2778,6 +2778,7 @@ export type Database = {
           content: string
           created_at: string
           id: string
+          mentions: string[]
           task_id: string
         }
         Insert: {
@@ -2785,6 +2786,7 @@ export type Database = {
           content: string
           created_at?: string
           id?: string
+          mentions?: string[]
           task_id: string
         }
         Update: {
@@ -2792,6 +2794,7 @@ export type Database = {
           content?: string
           created_at?: string
           id?: string
+          mentions?: string[]
           task_id?: string
         }
         Relationships: [

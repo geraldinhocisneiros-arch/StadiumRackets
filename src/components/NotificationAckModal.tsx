@@ -320,7 +320,7 @@ export function NotificationAckModal({ excludeKinds = [] }: { excludeKinds?: str
               className={cn(
                 "whitespace-pre-line break-words text-sm",
                 // Tarefa: é a mensagem principal, tem que ler inteira e com destaque.
-                current.kind === "task_assigned"
+                current.kind === "task_assigned" || current.kind === "task_comment_mention"
                   ? "rounded-md border bg-muted/40 p-3 text-base leading-relaxed text-foreground"
                   : "text-muted-foreground",
               )}
@@ -448,6 +448,25 @@ export function NotificationAckModal({ excludeKinds = [] }: { excludeKinds?: str
                 </Button>
                 <Button onClick={onLateCancelCharge} disabled={ackingId != null}>
                   <Receipt className="h-4 w-4 mr-1" /> Lançar no caixa
+                </Button>
+              </>
+            ) : current?.kind === "task_comment_mention" && !isDigest ? (
+              <>
+                <Button variant="outline" onClick={onAck} disabled={ackingId != null}>
+                  OK, ciente
+                </Button>
+                <Button
+                  onClick={() => {
+                    onAck();
+                    const taskId = (current.metadata as { task_id?: string } | null)?.task_id;
+                    void navigate({
+                      to: "/tarefas",
+                      search: taskId ? { comentarios: taskId } : {},
+                    });
+                  }}
+                  disabled={ackingId != null}
+                >
+                  Abrir conversa
                 </Button>
               </>
             ) : current?.kind === "task_assigned" && !isDigest ? (
