@@ -170,6 +170,7 @@ function TarefasPage() {
   const [editing, setEditing] = useState<TaskRow | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [noteTaskId, setNoteTaskId] = useState<string | null>(null);
+  const [commentsTaskId, setCommentsTaskId] = useState<string | null>(null);
   const [updates, setUpdates] = useState<TaskUpdate[]>([]);
   const [assignees, setAssignees] = useState<{ task_id: string; user_id: string }[]>([]);
 
@@ -185,6 +186,10 @@ function TarefasPage() {
   }, [assignees, tasks]);
 
   const profileById = useMemo(() => new Map(profiles.map((p) => [p.id, p])), [profiles]);
+  const commentsTask = useMemo(
+    () => tasks.find((t) => t.id === commentsTaskId) ?? null,
+    [tasks, commentsTaskId],
+  );
   const noteTask = useMemo(
     () => tasks.find((t) => t.id === noteTaskId) ?? null,
     [tasks, noteTaskId],
@@ -411,7 +416,6 @@ function TarefasPage() {
                     (t.status === "pendente" || t.status === "em_andamento");
                   const recSummary = recurrenceSummary(t.recurrence, t.recurrence_interval);
                   const taskUpdates = updatesByTask.get(t.id) ?? [];
-                  const lastUpdate = taskUpdates[0];
                   return (
                     <TableRow key={t.id}>
                       <TableCell
@@ -432,18 +436,21 @@ function TarefasPage() {
                             {t.description}
                           </div>
                         )}
-                        {lastUpdate && (
-                          <div className="mt-1 flex items-start gap-1.5 text-xs text-muted-foreground">
-                            <MessageSquare className="h-3 w-3 mt-0.5 shrink-0" />
-                            <span className="whitespace-pre-line break-words">
-                              <span className="font-medium">
-                                {new Date(lastUpdate.created_at).toLocaleDateString("pt-BR")}
-                              </span>{" "}
-                              — {lastUpdate.content}
-                              {taskUpdates.length > 1 && ` (+${taskUpdates.length - 1})`}
-                            </span>
-                          </div>
-                        )}
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="mt-2 h-9 gap-1.5"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setCommentsTaskId(t.id);
+                          }}
+                        >
+                          <MessageSquare className="h-4 w-4" />
+                          {taskUpdates.length > 0
+                            ? `Comentários (${taskUpdates.length})`
+                            : "Adicionar comentário"}
+                        </Button>
                       </TableCell>
                       <TableCell className="text-sm">
                         <div>
@@ -562,12 +569,18 @@ function TarefasPage() {
 
       <NoteDialog
         task={noteTask}
-        updates={noteTask ? (updatesByTask.get(noteTask.id) ?? []) : []}
+        canManage={canManage}
+        onClose={() => setNoteTaskId(null)}
+        onSaved={load}
+      />
+      <CommentsDialog
+        task={commentsTask}
+        updates={commentsTask ? (updatesByTask.get(commentsTask.id) ?? []) : []}
         profileById={profileById}
         currentUserId={user?.id ?? ""}
         canManage={canManage}
         canDeleteUpdates={isAdmin}
-        onClose={() => setNoteTaskId(null)}
+        onClose={() => setCommentsTaskId(null)}
         onSaved={load}
       />
     </div>
@@ -576,21 +589,12 @@ function TarefasPage() {
 
 function NoteDialog({
   task,
-  updates,
-  profileById,
-  currentUserId,
   canManage,
-  canDeleteUpdates,
   onClose,
   onSaved,
 }: {
   task: TaskRow | null;
-  updates: TaskUpdate[];
-  profileById: Map<string, Profile>;
-  currentUserId: string;
   canManage: boolean;
-  /** Só admin apaga comentário (o banco também exige). */
-  canDeleteUpdates: boolean;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -598,9 +602,6 @@ function NoteDialog({
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [updateText, setUpdateText] = useState("");
-  const [nextDate, setNextDate] = useState("");
-  const [posting, setPosting] = useState(false);
   const taskId = task?.id;
 
   // Só reinicia o formulário quando abre outra tarefa — o reload depois de
@@ -608,70 +609,14 @@ function NoteDialog({
   useEffect(() => {
     setTitle(task?.title ?? "");
     setDescription(task?.description ?? "");
-    setUpdateText("");
-    setNextDate(task?.next_followup_at ?? "");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [taskId]);
 
   const dirty = !!task && (title !== task.title || description !== (task.description ?? ""));
-  const updateDirty = updateText.trim() !== "";
 
   const requestClose = async () => {
-    if ((dirty || updateDirty) && !(await confirm("Descartar as alterações não salvas?"))) return;
+    if (dirty && !(await confirm("Descartar as alterações não salvas?"))) return;
     onClose();
-  };
-
-  const postUpdate = async () => {
-    if (!task || !currentUserId) return;
-    const text = updateText.trim();
-    if (!text) {
-      toast.error("Escreva o que aconteceu antes de registrar");
-      return;
-    }
-    const prevDate = task.next_followup_at ?? "";
-    const dateChanged = nextDate !== prevDate;
-    // A mudança de data fica gravada no próprio registro, pra dar pra ver
-    // quantas vezes o acompanhamento já foi empurrado pra frente.
-    const content = dateChanged
-      ? `${text}\n↪ Próximo acompanhamento: ${prevDate ? fmtDateBR(prevDate) : "sem data"} → ${
-          nextDate ? fmtDateBR(nextDate) : "sem data"
-        }`
-      : text;
-    setPosting(true);
-    const { error } = await supabase
-      .from("task_updates")
-      .insert({ task_id: task.id, author_id: currentUserId, content });
-    if (error) {
-      setPosting(false);
-      toast.error(error.message);
-      return;
-    }
-    if (dateChanged) {
-      const { error: dateErr } = await supabase
-        .from("tasks")
-        .update({ next_followup_at: nextDate || null })
-        .eq("id", task.id);
-      if (dateErr) {
-        setPosting(false);
-        toast.error(`Acompanhamento registrado, mas a data não foi alterada: ${dateErr.message}`);
-        onSaved();
-        return;
-      }
-    }
-    setPosting(false);
-    setUpdateText("");
-    toast.success("Acompanhamento registrado");
-    onSaved();
-  };
-
-  const deleteUpdate = async (u: TaskUpdate) => {
-    if (!(await confirm("Excluir este registro de acompanhamento?"))) return;
-    const { error } = await supabase.from("task_updates").delete().eq("id", u.id);
-    if (error) {
-      toast.error(error.message);
-      return;
-    }
-    onSaved();
   };
 
   const save = async () => {
@@ -738,20 +683,123 @@ function NoteDialog({
             </Button>
           </DialogFooter>
         )}
+      </DialogContent>
+    </Dialog>
+  );
+}
 
-        <div className="border-t pt-4 space-y-3">
-          <div className="flex items-center gap-2">
-            <MessageSquare className="h-4 w-4 text-muted-foreground" />
-            <h3 className="font-semibold">Acompanhamento</h3>
-            {updates.length > 0 && (
-              <span className="text-xs text-muted-foreground">
-                {updates.length} registro{updates.length > 1 ? "s" : ""}
-              </span>
-            )}
-          </div>
+function CommentsDialog({
+  task,
+  updates,
+  profileById,
+  currentUserId,
+  canManage,
+  canDeleteUpdates,
+  onClose,
+  onSaved,
+}: {
+  task: TaskRow | null;
+  updates: TaskUpdate[];
+  profileById: Map<string, Profile>;
+  currentUserId: string;
+  canManage: boolean;
+  /** Só admin apaga comentário (o banco também exige). */
+  canDeleteUpdates: boolean;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const confirm = useConfirm();
+  const [updateText, setUpdateText] = useState("");
+  const [nextDate, setNextDate] = useState("");
+  const [posting, setPosting] = useState(false);
+  const taskId = task?.id;
 
+  // Só reinicia o formulário quando abre outra tarefa — o reload depois de
+  // comentar não pode apagar o texto que ainda não foi salvo.
+  useEffect(() => {
+    setUpdateText("");
+    setNextDate(task?.next_followup_at ?? "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [taskId]);
+
+  const updateDirty = updateText.trim() !== "";
+
+  const requestClose = async () => {
+    if (updateDirty && !(await confirm("Descartar o comentário que ainda não foi adicionado?")))
+      return;
+    onClose();
+  };
+
+  const postUpdate = async () => {
+    if (!task || !currentUserId) return;
+    const text = updateText.trim();
+    if (!text) {
+      toast.error("Escreva o comentário antes de adicionar");
+      return;
+    }
+    const prevDate = task.next_followup_at ?? "";
+    const dateChanged = nextDate !== prevDate;
+    // A mudança de data fica gravada no próprio registro, pra dar pra ver
+    // quantas vezes o acompanhamento já foi empurrado pra frente.
+    const content = dateChanged
+      ? `${text}\n↪ Próximo acompanhamento: ${prevDate ? fmtDateBR(prevDate) : "sem data"} → ${
+          nextDate ? fmtDateBR(nextDate) : "sem data"
+        }`
+      : text;
+    setPosting(true);
+    const { error } = await supabase
+      .from("task_updates")
+      .insert({ task_id: task.id, author_id: currentUserId, content });
+    if (error) {
+      setPosting(false);
+      toast.error(error.message);
+      return;
+    }
+    if (dateChanged) {
+      const { error: dateErr } = await supabase
+        .from("tasks")
+        .update({ next_followup_at: nextDate || null })
+        .eq("id", task.id);
+      if (dateErr) {
+        setPosting(false);
+        toast.error(`Comentário adicionado, mas a data não foi alterada: ${dateErr.message}`);
+        onSaved();
+        return;
+      }
+    }
+    setPosting(false);
+    setUpdateText("");
+    toast.success("Comentário adicionado");
+    onSaved();
+  };
+
+  const deleteUpdate = async (u: TaskUpdate) => {
+    if (!(await confirm("Excluir este comentário?"))) return;
+    const { error } = await supabase.from("task_updates").delete().eq("id", u.id);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+    onSaved();
+  };
+
+  return (
+    <Dialog
+      open={!!task}
+      onOpenChange={(v) => {
+        if (!v) requestClose();
+      }}
+    >
+      <DialogContent className="sm:max-w-2xl max-h-[92vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 pr-6 text-left">
+            <MessageSquare className="h-4 w-4 shrink-0 text-muted-foreground" />
+            <span className="break-words">Comentários · {task?.title}</span>
+          </DialogTitle>
+        </DialogHeader>
+        <div className="space-y-3">
           <Textarea
-            aria-label="Nova atualização"
+            aria-label="Novo comentário"
             value={updateText}
             onChange={(e) => setUpdateText(e.target.value)}
             onKeyDown={(e) => {
@@ -760,8 +808,8 @@ function NoteDialog({
                 postUpdate();
               }
             }}
-            placeholder="Ex.: hoje falei com o Alex, ainda sem notícia."
-            rows={2}
+            placeholder="Escreva o que foi feito, o que ainda falta, o que travou..."
+            rows={3}
           />
           <div className="flex items-end gap-2 flex-wrap">
             <div className="space-y-1">
@@ -793,15 +841,18 @@ function NoteDialog({
             ))}
             <Button
               type="button"
-              className="ml-auto"
+              className="w-full sm:ml-auto sm:w-auto"
               onClick={postUpdate}
               disabled={posting || !updateDirty}
             >
               {posting && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-              Registrar
+              Adicionar comentário
             </Button>
           </div>
 
+          {updates.length === 0 && (
+            <p className="text-sm text-muted-foreground">Nenhum comentário ainda.</p>
+          )}
           {updates.length > 0 && (
             <ul className="space-y-2">
               {updates.map((u) => (
