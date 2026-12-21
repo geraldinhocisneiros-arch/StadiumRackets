@@ -2740,6 +2740,32 @@ export type Database = {
           },
         ]
       }
+      task_assignees: {
+        Row: {
+          created_at: string
+          task_id: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          task_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          task_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "task_assignees_task_id_fkey"
+            columns: ["task_id"]
+            isOneToOne: false
+            referencedRelation: "tasks"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       task_updates: {
         Row: {
           author_id: string
@@ -2786,6 +2812,7 @@ export type Database = {
           recurrence: Database["public"]["Enums"]["task_recurrence"]
           recurrence_interval: number
           status: Database["public"]["Enums"]["task_status"]
+          supervisor_id: string | null
           title: string
           updated_at: string
         }
@@ -2802,6 +2829,7 @@ export type Database = {
           recurrence?: Database["public"]["Enums"]["task_recurrence"]
           recurrence_interval?: number
           status?: Database["public"]["Enums"]["task_status"]
+          supervisor_id?: string | null
           title: string
           updated_at?: string
         }
@@ -2818,6 +2846,7 @@ export type Database = {
           recurrence?: Database["public"]["Enums"]["task_recurrence"]
           recurrence_interval?: number
           status?: Database["public"]["Enums"]["task_status"]
+          supervisor_id?: string | null
           title?: string
           updated_at?: string
         }

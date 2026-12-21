@@ -13,13 +13,20 @@ import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { dateISO, fmtDateBR } from "@/lib/court-map";
+import { taskPersonLabel } from "@/lib/task-people";
 
 interface ReminderTask {
   id: string;
   title: string;
   next_followup_at: string | null;
   priority: "baixa" | "media" | "alta";
+  assigned_to: string;
+  supervisor_id: string | null;
   lastUpdateAt: string | null;
+  /** Nomes dos responsáveis (mostrado ao supervisor). */
+  responsibles: string;
+  /** Sou só o supervisor (não executo a tarefa). */
+  supervisedOnly: boolean;
 }
 
 const ackKey = (userId: string, day: string) => `sr.task-daily-ack.${userId}.${day}`;
@@ -31,10 +38,11 @@ function daysBetween(fromISO: string, toISO: string): number {
 }
 
 /**
- * Aviso diário das tarefas: quando a recepcionista entra no sistema, lista o
- * que está atrasado, o que vence hoje e o que está em aberto sem prazo, pra
- * ela saber o que fazer sem abrir a Gestão. Não fecha clicando fora; "Ciente"
- * cala o aviso só por hoje — tarefa atrasada volta amanhã até ser concluída.
+ * Aviso diário das tarefas: quando a pessoa entra no sistema, lista o que é
+ * dela (atrasado, vence hoje, em aberto sem prazo) e, se ela supervisiona
+ * tarefas, o que está atrasado ou vence hoje pra ela cobrar. Não fecha
+ * clicando fora; "Ciente" cala o aviso só por hoje — tarefa atrasada volta
+ * amanhã até ser concluída. Quem não tem nada na lista não vê o aviso.
  */
 export function TaskDailyReminderDialog({
   enabled,
@@ -55,31 +63,59 @@ export function TaskDailyReminderDialog({
     if (window.localStorage.getItem(ackKey(userId, today)) === "1") return;
     let cancelled = false;
     void (async () => {
+      // Tarefas em que sou responsável (principal ou co-responsável) ou supervisor.
+      const { data: mine } = await supabase
+        .from("task_assignees")
+        .select("task_id")
+        .eq("user_id", userId);
+      const myIds = (mine ?? []).map((m) => m.task_id);
+      const filter = [`assigned_to.eq.${userId}`, `supervisor_id.eq.${userId}`];
+      if (myIds.length) filter.push(`id.in.(${myIds.join(",")})`);
       const { data: rows, error } = await supabase
         .from("tasks")
-        .select("id, title, next_followup_at, priority")
-        .eq("assigned_to", userId)
+        .select("id, title, next_followup_at, priority, assigned_to, supervisor_id")
+        .or(filter.join(","))
         .in("status", ["pendente", "em_andamento"]);
       if (error || !rows || cancelled) return;
-      // Só interessa o que venceu, vence hoje ou não tem prazo.
-      const due = (rows as Omit<ReminderTask, "lastUpdateAt">[]).filter(
-        (t) => !t.next_followup_at || t.next_followup_at <= today,
+      // Responsável: venceu, vence hoje ou sem prazo. Supervisor: só venceu ou vence hoje.
+      const onlySupervising = (t: {
+        id: string;
+        assigned_to: string;
+        supervisor_id: string | null;
+      }) => t.supervisor_id === userId && t.assigned_to !== userId && !myIds.includes(t.id);
+      const due = rows.filter((t) =>
+        onlySupervising(t)
+          ? !!t.next_followup_at && t.next_followup_at <= today
+          : !t.next_followup_at || t.next_followup_at <= today,
       );
       if (due.length === 0) return;
-      const { data: ups } = await supabase
-        .from("task_updates")
-        .select("task_id, created_at")
-        .in(
-          "task_id",
-          due.map((t) => t.id),
-        )
-        .order("created_at", { ascending: false });
+      const dueIds = due.map((t) => t.id);
+      const [{ data: ups }, { data: assg }] = await Promise.all([
+        supabase
+          .from("task_updates")
+          .select("task_id, created_at")
+          .in("task_id", dueIds)
+          .order("created_at", { ascending: false }),
+        supabase.from("task_assignees").select("task_id, user_id").in("task_id", dueIds),
+      ]);
       const last = new Map<string, string>();
       (ups ?? []).forEach((u) => {
         if (!last.has(u.task_id)) last.set(u.task_id, u.created_at);
       });
+      const names = new Map<string, string[]>();
+      (assg ?? []).forEach((a) => {
+        const label = taskPersonLabel(a.user_id);
+        if (label) names.set(a.task_id, [...(names.get(a.task_id) ?? []), label]);
+      });
       if (cancelled) return;
-      setTasks(due.map((t) => ({ ...t, lastUpdateAt: last.get(t.id) ?? null })));
+      setTasks(
+        due.map((t) => ({
+          ...t,
+          lastUpdateAt: last.get(t.id) ?? null,
+          supervisedOnly: onlySupervising(t),
+          responsibles: (names.get(t.id) ?? [taskPersonLabel(t.assigned_to) ?? "—"]).join(" + "),
+        })),
+      );
       setOpen(true);
     })();
     return () => {
@@ -97,11 +133,13 @@ export function TaskDailyReminderDialog({
   if (!open || currentPath === "/tarefas") return null;
 
   const today = dateISO(new Date());
-  const overdue = tasks.filter((t) => t.next_followup_at && t.next_followup_at < today);
-  const dueToday = tasks.filter((t) => t.next_followup_at === today);
-  const noDate = tasks.filter((t) => !t.next_followup_at);
+  const mineTasks = tasks.filter((t) => !t.supervisedOnly);
+  const supervised = tasks.filter((t) => t.supervisedOnly);
+  const overdue = mineTasks.filter((t) => t.next_followup_at && t.next_followup_at < today);
+  const dueToday = mineTasks.filter((t) => t.next_followup_at === today);
+  const noDate = mineTasks.filter((t) => !t.next_followup_at);
 
-  const renderList = (list: ReminderTask[], showDelay: boolean) => (
+  const renderList = (list: ReminderTask[], showDelay: boolean, showWho = false) => (
     <ul className="divide-y rounded-md border">
       {list.map((t) => {
         const late = showDelay && t.next_followup_at ? daysBetween(t.next_followup_at, today) : 0;
@@ -122,6 +160,9 @@ export function TaskDailyReminderDialog({
                 </span>
               )}
             </div>
+            {showWho && (
+              <div className="text-xs text-muted-foreground">Responsável: {t.responsibles}</div>
+            )}
             <div className="flex items-center gap-1 text-xs text-muted-foreground">
               <MessageSquare className="h-3 w-3" />
               {silentDays === null
@@ -151,7 +192,7 @@ export function TaskDailyReminderDialog({
           </DialogTitle>
           <DialogDescription>
             Abra cada tarefa na Gestão e registre o andamento. Se não der para concluir hoje,
-            comente o motivo e marque o novo prazo.
+            comente o motivo e marque o novo prazo. Quem supervisiona acompanha se foi feito.
           </DialogDescription>
         </DialogHeader>
         {overdue.length > 0 && (
@@ -174,6 +215,14 @@ export function TaskDailyReminderDialog({
               Em aberto, sem prazo ({noDate.length})
             </h3>
             {renderList(noDate, false)}
+          </section>
+        )}
+        {supervised.length > 0 && (
+          <section className="space-y-2">
+            <h3 className="text-sm font-semibold">
+              Você supervisiona — cobre o andamento ({supervised.length})
+            </h3>
+            {renderList(supervised, true, true)}
           </section>
         )}
         <DialogFooter className="gap-2 sm:gap-0">
