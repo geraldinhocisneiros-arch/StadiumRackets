@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Select,
   SelectContent,
@@ -48,13 +49,14 @@ import {
   MessageSquare,
 } from "lucide-react";
 import { dateISO, fmtDateBR } from "@/lib/court-map";
+import { TASK_PEOPLE, RECEPTION_IDS, taskPersonLabel } from "@/lib/task-people";
 import { cn } from "@/lib/utils";
 import type { Database } from "@/integrations/supabase/types";
 
 export const Route = createFileRoute("/tarefas")({
   head: () => ({ meta: [{ title: "Gestão — Stadium Rackets" }] }),
   component: () => (
-    <RequireAuth rolesAllowed={["admin", "diretoria", "recepcionista"]}>
+    <RequireAuth rolesAllowed={["admin", "diretoria", "recepcionista", "professor"]}>
       <TarefasPage />
     </RequireAuth>
   ),
@@ -69,6 +71,7 @@ interface TaskRow {
   title: string;
   description: string | null;
   assigned_to: string;
+  supervisor_id: string | null;
   created_by: string;
   status: TaskStatus;
   priority: TaskPriority;
@@ -146,7 +149,7 @@ function addDaysISO(days: number): string {
 
 function profileLabel(p: Profile | undefined): string {
   if (!p) return "—";
-  return p.full_name || p.email || "—";
+  return taskPersonLabel(p.id) ?? (p.full_name || p.email || "—");
 }
 
 type FilterTab = "abertas" | "todas" | "concluidas";
@@ -167,6 +170,18 @@ function TarefasPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [noteTaskId, setNoteTaskId] = useState<string | null>(null);
   const [updates, setUpdates] = useState<TaskUpdate[]>([]);
+  const [assignees, setAssignees] = useState<{ task_id: string; user_id: string }[]>([]);
+
+  // Todos os responsáveis de cada tarefa (o principal, em assigned_to, sempre entra).
+  const assigneesByTask = useMemo(() => {
+    const m = new Map<string, string[]>();
+    for (const a of assignees) m.set(a.task_id, [...(m.get(a.task_id) ?? []), a.user_id]);
+    for (const t of tasks) {
+      const list = m.get(t.id) ?? [];
+      if (!list.includes(t.assigned_to)) m.set(t.id, [t.assigned_to, ...list]);
+    }
+    return m;
+  }, [assignees, tasks]);
 
   const profileById = useMemo(() => new Map(profiles.map((p) => [p.id, p])), [profiles]);
   const noteTask = useMemo(
@@ -187,17 +202,19 @@ function TarefasPage() {
 
   const load = async () => {
     setLoading(true);
-    const [tasksRes, profilesRes, updatesRes] = await Promise.all([
+    const [tasksRes, profilesRes, updatesRes, assigneesRes] = await Promise.all([
       supabase
         .from("tasks")
         .select("*")
         .order("next_followup_at", { ascending: true, nullsFirst: false }),
       supabase.from("profiles").select("id, full_name, email").order("full_name"),
       supabase.from("task_updates").select("*").order("created_at", { ascending: false }),
+      supabase.from("task_assignees").select("task_id, user_id"),
     ]);
     setTasks((tasksRes.data ?? []) as TaskRow[]);
     setProfiles((profilesRes.data ?? []) as Profile[]);
     setUpdates((updatesRes.data ?? []) as TaskUpdate[]);
+    setAssignees((assigneesRes.data ?? []) as { task_id: string; user_id: string }[]);
     setLoading(false);
   };
 
@@ -211,9 +228,12 @@ function TarefasPage() {
       list = list.filter((t) => t.status === "pendente" || t.status === "em_andamento");
     else if (tab === "concluidas")
       list = list.filter((t) => t.status === "concluida" || t.status === "cancelada");
-    if (onlyMine && user) list = list.filter((t) => t.assigned_to === user.id);
+    if (onlyMine && user)
+      list = list.filter(
+        (t) => (assigneesByTask.get(t.id) ?? []).includes(user.id) || t.supervisor_id === user.id,
+      );
     return list;
-  }, [tasks, tab, onlyMine, user]);
+  }, [tasks, tab, onlyMine, user, assigneesByTask]);
 
   const todayISO = dateISO(new Date());
 
@@ -232,18 +252,29 @@ function TarefasPage() {
     if (t.recurrence !== "none") {
       const base = t.next_followup_at ? new Date(`${t.next_followup_at}T00:00:00`) : new Date();
       const next = addRecurrence(base, t.recurrence, t.recurrence_interval);
-      const { error: insErr } = await supabase.from("tasks").insert({
-        title: t.title,
-        description: t.description,
-        assigned_to: t.assigned_to,
-        created_by: user.id,
-        priority: t.priority,
-        recurrence: t.recurrence,
-        recurrence_interval: t.recurrence_interval,
-        next_followup_at: dateISO(next),
-        parent_task_id: t.parent_task_id ?? t.id,
-        status: "pendente",
-      });
+      const { data: newTask, error: insErr } = await supabase
+        .from("tasks")
+        .insert({
+          title: t.title,
+          description: t.description,
+          assigned_to: t.assigned_to,
+          supervisor_id: t.supervisor_id,
+          created_by: user.id,
+          priority: t.priority,
+          recurrence: t.recurrence,
+          recurrence_interval: t.recurrence_interval,
+          next_followup_at: dateISO(next),
+          parent_task_id: t.parent_task_id ?? t.id,
+          status: "pendente",
+        })
+        .select("id")
+        .single();
+      if (!insErr && newTask) {
+        const ids = assigneesByTask.get(t.id) ?? [t.assigned_to];
+        await supabase
+          .from("task_assignees")
+          .insert(ids.map((uid) => ({ task_id: newTask.id, user_id: uid })));
+      }
       if (insErr) {
         toast.error(
           `Tarefa concluída, mas não consegui criar a próxima ocorrência: ${insErr.message}`,
@@ -326,7 +357,7 @@ function TarefasPage() {
             <TaskDialog
               open={open}
               editing={editing}
-              profiles={profiles}
+              editingAssigneeIds={editing ? (assigneesByTask.get(editing.id) ?? []) : []}
               currentUserId={user?.id ?? ""}
               onSaved={load}
               onClose={() => setOpen(false)}
@@ -362,7 +393,7 @@ function TarefasPage() {
               <TableHeader>
                 <TableRow>
                   <TableHead>Tarefa</TableHead>
-                  <TableHead>Responsável</TableHead>
+                  <TableHead>Responsável / supervisor</TableHead>
                   <TableHead>Prioridade</TableHead>
                   <TableHead>Prazo</TableHead>
                   <TableHead>Status</TableHead>
@@ -412,7 +443,16 @@ function TarefasPage() {
                         )}
                       </TableCell>
                       <TableCell className="text-sm">
-                        {profileLabel(profileById.get(t.assigned_to))}
+                        <div>
+                          {(assigneesByTask.get(t.id) ?? [t.assigned_to])
+                            .map((id) => profileLabel(profileById.get(id)))
+                            .join(" + ")}
+                        </div>
+                        {t.supervisor_id && (
+                          <div className="text-xs text-muted-foreground">
+                            Supervisor: {profileLabel(profileById.get(t.supervisor_id))}
+                          </div>
+                        )}
                       </TableCell>
                       <TableCell>
                         <Badge
@@ -789,21 +829,22 @@ function NoteDialog({
 function TaskDialog({
   open,
   editing,
-  profiles,
+  editingAssigneeIds,
   currentUserId,
   onSaved,
   onClose,
 }: {
   open: boolean;
   editing: TaskRow | null;
-  profiles: Profile[];
+  editingAssigneeIds: string[];
   currentUserId: string;
   onSaved: () => void;
   onClose: () => void;
 }) {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
-  const [assignedTo, setAssignedTo] = useState("");
+  const [assigneeIds, setAssigneeIds] = useState<string[]>([]);
+  const [supervisorId, setSupervisorId] = useState("");
   const [priority, setPriority] = useState<TaskPriority>("media");
   const [nextFollowupAt, setNextFollowupAt] = useState("");
   const [recurrence, setRecurrence] = useState<TaskRecurrence>("none");
@@ -816,34 +857,68 @@ function TaskDialog({
     if (!open) return;
     setTitle(editing?.title ?? "");
     setDescription(editing?.description ?? "");
-    setAssignedTo(editing?.assigned_to ?? currentUserId);
+    setAssigneeIds(editing ? editingAssigneeIds : []);
+    setSupervisorId(editing?.supervisor_id ?? "");
     setPriority(editing?.priority ?? "media");
     setNextFollowupAt(editing?.next_followup_at ?? "");
     setRecurrence(editing?.recurrence ?? "none");
     setRecurrenceInterval(String(editing?.recurrence_interval ?? 1));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, editing, currentUserId]);
+
+  const toggleAssignee = (id: string) =>
+    setAssigneeIds((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
+  const receptionSelected =
+    RECEPTION_IDS.length > 0 &&
+    assigneeIds.length === RECEPTION_IDS.length &&
+    RECEPTION_IDS.every((id) => assigneeIds.includes(id));
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!assignedTo) {
-      toast.error("Escolha um responsável");
+    if (assigneeIds.length === 0) {
+      toast.error("Escolha ao menos um responsável");
+      return;
+    }
+    if (supervisorId && assigneeIds.includes(supervisorId)) {
+      toast.error("O supervisor não pode ser também responsável pela tarefa");
       return;
     }
     setSubmitting(true);
     const payload = {
       title,
       description: description || null,
-      assigned_to: assignedTo,
+      // O primeiro escolhido é o responsável "principal" (coluna assigned_to).
+      assigned_to: assigneeIds[0],
+      supervisor_id: supervisorId || null,
       priority,
       next_followup_at: nextFollowupAt || null,
       recurrence,
       recurrence_interval: recurrence === "none" ? 1 : Math.max(1, Number(recurrenceInterval) || 1),
     };
-    const { error } = editing
-      ? await supabase.from("tasks").update(payload).eq("id", editing.id)
-      : await supabase
-          .from("tasks")
-          .insert({ ...payload, created_by: currentUserId, status: "pendente" });
+    let taskId = editing?.id ?? "";
+    let error: { message: string } | null = null;
+    if (editing) {
+      ({ error } = await supabase.from("tasks").update(payload).eq("id", editing.id));
+    } else {
+      const res = await supabase
+        .from("tasks")
+        .insert({ ...payload, created_by: currentUserId, status: "pendente" })
+        .select("id")
+        .single();
+      error = res.error;
+      taskId = res.data?.id ?? "";
+    }
+    if (!error && taskId) {
+      // Regrava a lista de responsáveis (pequena: no máximo 5 pessoas).
+      const del = await supabase.from("task_assignees").delete().eq("task_id", taskId);
+      error = del.error;
+      if (!error) {
+        const ins = await supabase
+          .from("task_assignees")
+          .insert(assigneeIds.map((uid) => ({ task_id: taskId, user_id: uid })));
+        error = ins.error;
+      }
+    }
     setSubmitting(false);
     if (error) toast.error(error.message);
     else {
@@ -874,19 +949,53 @@ function TaskDialog({
         </div>
         <div className="grid grid-cols-2 gap-4">
           <div className="space-y-2">
-            <Label>Responsável</Label>
-            <Select value={assignedTo} onValueChange={setAssignedTo}>
+            <Label>Responsável(is)</Label>
+            <div className="space-y-1.5 rounded-md border p-2">
+              {TASK_PEOPLE.map((p) => (
+                <label key={p.id} className="flex items-center gap-2 text-sm">
+                  <Checkbox
+                    checked={assigneeIds.includes(p.id)}
+                    onCheckedChange={() => toggleAssignee(p.id)}
+                  />
+                  {p.label}
+                </label>
+              ))}
+              <Button
+                type="button"
+                variant={receptionSelected ? "secondary" : "outline"}
+                size="sm"
+                className="mt-1 w-full"
+                onClick={() => setAssigneeIds(receptionSelected ? [] : RECEPTION_IDS)}
+              >
+                Recepção (Vanessa + Daniela)
+              </Button>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Marcando mais de um, todos veem e comentam a mesma tarefa.
+            </p>
+          </div>
+          <div className="space-y-2">
+            <Label>Supervisor</Label>
+            <Select
+              value={supervisorId || "none"}
+              onValueChange={(v) => setSupervisorId(v === "none" ? "" : v)}
+            >
               <SelectTrigger>
-                <SelectValue placeholder="Escolha um responsável" />
+                <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {profiles.map((p) => (
+                <SelectItem value="none">Sem supervisor</SelectItem>
+                {TASK_PEOPLE.filter((p) => !assigneeIds.includes(p.id)).map((p) => (
                   <SelectItem key={p.id} value={p.id}>
-                    {profileLabel(p)}
+                    {p.label}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
+            <p className="text-xs text-muted-foreground">
+              Quem acompanha se a tarefa foi feita. Vê os comentários e recebe o aviso diário quando
+              atrasar.
+            </p>
           </div>
           <div className="space-y-2">
             <Label>Prioridade</Label>

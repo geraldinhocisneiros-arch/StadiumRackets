@@ -103,7 +103,7 @@ const NAV: NavItem[] = [
     to: "/tarefas",
     label: "Gestão",
     icon: CheckSquare,
-    rolesAllowed: ["admin", "diretoria", "recepcionista"],
+    rolesAllowed: ["admin", "diretoria", "recepcionista", "professor"],
   },
   {
     to: "/inadimplentes",
@@ -878,7 +878,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
         <OpenDebtReminderDialog enabled={isFrontDeskStaff && canSeeDebt} />
         <ClassRollReminderDialog enabled={isFrontDeskStaff} />
         <TaskDailyReminderDialog
-          enabled={roles.includes("recepcionista") && !isAdmin && !roles.includes("diretoria")}
+          enabled={!!user}
           currentPath={location.pathname}
         />
         <CobrancaFollowupReminderDialog enabled={isFrontDeskStaff && canSeeDebt} />
