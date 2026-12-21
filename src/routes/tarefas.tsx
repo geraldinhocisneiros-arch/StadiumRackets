@@ -415,7 +415,7 @@ function TarefasPage() {
                   return (
                     <TableRow key={t.id}>
                       <TableCell
-                        className="cursor-pointer hover:bg-muted/60"
+                        className="min-w-[15rem] cursor-pointer align-top hover:bg-muted/60 sm:min-w-[22rem]"
                         title="Clique para ler, editar e registrar acompanhamento"
                         onClick={() => setNoteTaskId(t.id)}
                       >
@@ -428,14 +428,14 @@ function TarefasPage() {
                           )}
                         </div>
                         {t.description && (
-                          <div className="text-sm text-muted-foreground line-clamp-2">
+                          <div className="whitespace-pre-line break-words text-sm text-muted-foreground">
                             {t.description}
                           </div>
                         )}
                         {lastUpdate && (
                           <div className="mt-1 flex items-start gap-1.5 text-xs text-muted-foreground">
                             <MessageSquare className="h-3 w-3 mt-0.5 shrink-0" />
-                            <span className="line-clamp-1">
+                            <span className="whitespace-pre-line break-words">
                               <span className="font-medium">
                                 {new Date(lastUpdate.created_at).toLocaleDateString("pt-BR")}
                               </span>{" "}
