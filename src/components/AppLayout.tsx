@@ -93,6 +93,12 @@ const NAV: NavItem[] = [
     rolesAllowed: ["admin", "diretoria"],
   },
   {
+    to: "/divergencias",
+    label: "Divergências",
+    icon: AlertCircle,
+    rolesAllowed: ["admin", "diretoria"],
+  },
+  {
     to: "/tarefas",
     label: "Gestão",
     icon: CheckSquare,
@@ -248,6 +254,7 @@ const NAV_GROUPS: Array<{
       "/cobrancas",
       "/escolinhas",
       "/fechamentos",
+      "/divergencias",
       "/financas",
     ],
   },
