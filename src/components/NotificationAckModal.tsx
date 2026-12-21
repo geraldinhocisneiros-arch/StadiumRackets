@@ -7,6 +7,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import {
   AlertTriangle,
   Check,
@@ -301,7 +302,9 @@ export function NotificationAckModal({ excludeKinds = [] }: { excludeKinds?: str
                 <div key={n.id} className="rounded-md border p-3 text-sm space-y-1">
                   <div className="font-medium">{n.title ?? "Aviso"}</div>
                   {n.body && (
-                    <div className="whitespace-pre-line text-muted-foreground">{n.body}</div>
+                    <div className="whitespace-pre-line break-words text-muted-foreground">
+                      {n.body}
+                    </div>
                   )}
                 </div>
               ))}
@@ -313,7 +316,17 @@ export function NotificationAckModal({ excludeKinds = [] }: { excludeKinds?: str
             </div>
           )}
           {!isDigest && current?.body && (
-            <div className="whitespace-pre-line text-sm text-muted-foreground">{current.body}</div>
+            <div
+              className={cn(
+                "whitespace-pre-line break-words text-sm",
+                // Tarefa: é a mensagem principal, tem que ler inteira e com destaque.
+                current.kind === "task_assigned"
+                  ? "rounded-md border bg-muted/40 p-3 text-base leading-relaxed text-foreground"
+                  : "text-muted-foreground",
+              )}
+            >
+              {current.body}
+            </div>
           )}
           {isWaitlist && waitlistMeta?.candidates && waitlistMeta.candidates.length > 0 && (
             <div className="space-y-2 max-h-80 overflow-auto">

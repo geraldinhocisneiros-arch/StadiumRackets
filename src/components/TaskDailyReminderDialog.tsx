@@ -18,6 +18,7 @@ import { taskPersonLabel } from "@/lib/task-people";
 interface ReminderTask {
   id: string;
   title: string;
+  description: string | null;
   next_followup_at: string | null;
   priority: "baixa" | "media" | "alta";
   assigned_to: string;
@@ -73,7 +74,7 @@ export function TaskDailyReminderDialog({
       if (myIds.length) filter.push(`id.in.(${myIds.join(",")})`);
       const { data: rows, error } = await supabase
         .from("tasks")
-        .select("id, title, next_followup_at, priority, assigned_to, supervisor_id")
+        .select("id, title, description, next_followup_at, priority, assigned_to, supervisor_id")
         .or(filter.join(","))
         .in("status", ["pendente", "em_andamento"]);
       if (error || !rows || cancelled) return;
@@ -160,6 +161,11 @@ export function TaskDailyReminderDialog({
                 </span>
               )}
             </div>
+            {t.description && (
+              <p className="whitespace-pre-line break-words text-sm text-muted-foreground">
+                {t.description}
+              </p>
+            )}
             {showWho && (
               <div className="text-xs text-muted-foreground">Responsável: {t.responsibles}</div>
             )}

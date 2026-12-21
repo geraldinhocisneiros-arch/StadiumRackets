@@ -114,7 +114,9 @@ export function NotificationsBell({ canOpen, onOpen }: NotificationsBellProps = 
                       >
                         <div className="font-medium truncate">{n.title}</div>
                         {n.body && (
-                          <div className="text-xs text-muted-foreground mt-0.5">{n.body}</div>
+                          <div className="text-xs text-muted-foreground mt-0.5 whitespace-pre-line break-words">
+                            {n.body}
+                          </div>
                         )}
                         <div className="text-xs font-medium text-primary mt-1">Abrir jogo →</div>
                       </button>
@@ -122,7 +124,7 @@ export function NotificationsBell({ canOpen, onOpen }: NotificationsBellProps = 
                       <>
                         <div className="font-medium truncate">{n.title}</div>
                         {n.body && (
-                          <div className="text-xs text-muted-foreground mt-0.5">
+                          <div className="text-xs text-muted-foreground mt-0.5 whitespace-pre-line break-words">
                             {n.body}
                           </div>
                         )}
