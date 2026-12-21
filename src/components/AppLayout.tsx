@@ -47,6 +47,7 @@ import { toast } from "sonner";
 import { NotificationsBell } from "@/components/NotificationsBell";
 import { NotificationAckModal } from "@/components/NotificationAckModal";
 import { OpenDebtReminderDialog } from "@/components/OpenDebtReminderDialog";
+import { TaskDailyReminderDialog } from "@/components/TaskDailyReminderDialog";
 import { ClassRollReminderDialog } from "@/components/ClassRollReminderDialog";
 import { CobrancaFollowupReminderDialog } from "@/components/CobrancaFollowupReminderDialog";
 import { NotificationsProvider } from "@/hooks/useNotifications";
@@ -102,7 +103,7 @@ const NAV: NavItem[] = [
     to: "/tarefas",
     label: "Gestão",
     icon: CheckSquare,
-    rolesAllowed: ["admin", "diretoria"],
+    rolesAllowed: ["admin", "diretoria", "recepcionista"],
   },
   {
     to: "/inadimplentes",
@@ -876,6 +877,10 @@ export function AppLayout({ children }: { children: ReactNode }) {
         />
         <OpenDebtReminderDialog enabled={isFrontDeskStaff && canSeeDebt} />
         <ClassRollReminderDialog enabled={isFrontDeskStaff} />
+        <TaskDailyReminderDialog
+          enabled={roles.includes("recepcionista") && !isAdmin && !roles.includes("diretoria")}
+          currentPath={location.pathname}
+        />
         <CobrancaFollowupReminderDialog enabled={isFrontDeskStaff && canSeeDebt} />
       </div>
     </NotificationsProvider>
