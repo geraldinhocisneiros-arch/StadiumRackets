@@ -35,6 +35,7 @@ import { Loader2, CheckCircle2, AlertTriangle } from "lucide-react";
 import { logAction } from "@/lib/audit";
 import { isSaldoAnterior, isEstorno } from "@/lib/category";
 import { cn } from "@/lib/utils";
+import { useAuth } from "@/hooks/useAuth";
 import {
   PAYMENT_METHOD_LABELS as METHOD_LABELS,
   CLOSING_METHODS,
@@ -83,6 +84,12 @@ export function CashClosingDialog({
   onOpenChange: (v: boolean) => void;
   onClosed?: () => void;
 }) {
+  // Conferência às cegas: quem não é admin/diretoria (a recepcionista) conta o
+  // dinheiro sem ver o que o sistema espera. A divergência é calculada e
+  // gravada normalmente, mas só aparece para admin/diretoria (/divergencias).
+  const { isAdmin, isDiretoria } = useAuth();
+  const blind = !isAdmin && !isDiretoria;
+
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -319,6 +326,14 @@ export function CashClosingDialog({
   const grandSystem = methodsToShowCash.reduce((s, m) => s + (systemTotals[m] ?? 0), 0);
   const grandCounted = methodsToShowCash.reduce((s, m) => s + (Number(counted[m] || 0) || 0), 0);
   const grandDiff = grandCounted - grandSystem;
+  // Às cegas: todas as formas precisam ser preenchidas (pode ser 0) — campo
+  // em branco não pode virar "0" sem querer.
+  const blindIncomplete =
+    blind &&
+    methodsToShowCash.some((m) => {
+      const raw = (counted[m] ?? "").trim();
+      return raw === "" || isNaN(Number(raw)) || Number(raw) < 0;
+    });
 
   const handleConfirm = async () => {
     setSaving(true);
@@ -471,6 +486,27 @@ export function CashClosingDialog({
 
     const total = receivedNonZero.reduce((s, p) => s + Number(p.amount), 0);
 
+    // Às cegas: o impresso mostra só o que foi conferido, sem lançamentos,
+    // subtotais ou total do sistema (senão entregaria o valor esperado).
+    const blindBodyHtml = `
+      <table>
+        <thead><tr><th>Forma</th><th class="r">Conferido</th></tr></thead>
+        <tbody>${methodsToShowCash
+          .map(
+            (m) =>
+              `<tr><td>${esc(METHOD_LABELS[m] ?? m)}</td><td class="r">${fmtBRL(Number(counted[m] || 0) || 0)}</td></tr>`,
+          )
+          .join("")}</tbody>
+      </table>`;
+    const bodyHtml = blind
+      ? blindBodyHtml
+      : receivedNonZero.length === 0
+        ? "<p>Nenhum pagamento recebido.</p>"
+        : sectionsHtml;
+    const totalLabel = blind
+      ? `Total conferido: ${fmtBRL(grandCounted)}`
+      : `Total recebido: ${fmtBRL(total)}`;
+
     const html = `<!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8" />
 <title>Fechamento de caixa — ${dateStr}</title>
@@ -489,8 +525,8 @@ export function CashClosingDialog({
 <body>
   <h1>Fechamento de caixa — ${dateStr}</h1>
   <div class="muted">Emitido às ${timeStr} • Usuário: ${esc(userLabel)}</div>
-  ${receivedNonZero.length === 0 ? "<p>Nenhum pagamento recebido.</p>" : sectionsHtml}
-  <div class="total"><strong>Total recebido: ${fmtBRL(total)}</strong></div>
+  ${bodyHtml}
+  <div class="total"><strong>${totalLabel}</strong></div>
   <script>window.onload = () => { window.print(); };</script>
 </body></html>`;
 
@@ -593,14 +629,20 @@ export function CashClosingDialog({
 
             {step === 2 && (
               <div className="space-y-3">
+                {blind && (
+                  <div className="rounded-md border bg-muted/40 p-3 text-sm text-muted-foreground">
+                    Conte o que há em caixa e informe o valor de cada forma de pagamento (use 0,00 se
+                    não houve). O sistema compara com o que foi lançado.
+                  </div>
+                )}
                 <div className="max-h-[50vh] overflow-y-auto rounded-md border">
                   <Table>
                     <TableHeader>
                       <TableRow>
                         <TableHead>Forma</TableHead>
-                        <TableHead className="text-right">Sistema</TableHead>
+                        {!blind && <TableHead className="text-right">Sistema</TableHead>}
                         <TableHead className="text-right">Conferido</TableHead>
-                        <TableHead className="text-right">Diferença</TableHead>
+                        {!blind && <TableHead className="text-right">Diferença</TableHead>}
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -613,7 +655,7 @@ export function CashClosingDialog({
                             <TableCell className="font-medium">
                               {METHOD_LABELS[m] ?? m}
                             </TableCell>
-                            <TableCell className="text-right">{fmtBRL(sys)}</TableCell>
+                            {!blind && <TableCell className="text-right">{fmtBRL(sys)}</TableCell>}
                             <TableCell className="text-right">
                               <Input
                                 inputMode="decimal"
@@ -625,15 +667,17 @@ export function CashClosingDialog({
                                 placeholder="0,00"
                               />
                             </TableCell>
-                            <TableCell
-                              className={`text-right ${
-                                Math.abs(diff) < 0.005
-                                  ? "text-green-600"
-                                  : "text-red-600 font-medium"
-                              }`}
-                            >
-                              {fmtBRL(diff)}
-                            </TableCell>
+                            {!blind && (
+                              <TableCell
+                                className={`text-right ${
+                                  Math.abs(diff) < 0.005
+                                    ? "text-green-600"
+                                    : "text-red-600 font-medium"
+                                }`}
+                              >
+                                {fmtBRL(diff)}
+                              </TableCell>
+                            )}
                           </TableRow>
                         );
                       })}
@@ -641,15 +685,19 @@ export function CashClosingDialog({
                     <TableFooter>
                       <TableRow>
                         <TableCell className="font-semibold">Total</TableCell>
-                        <TableCell className="text-right font-semibold">{fmtBRL(grandSystem)}</TableCell>
+                        {!blind && (
+                          <TableCell className="text-right font-semibold">{fmtBRL(grandSystem)}</TableCell>
+                        )}
                         <TableCell className="text-right font-semibold">{fmtBRL(grandCounted)}</TableCell>
-                        <TableCell
-                          className={`text-right font-semibold ${
-                            Math.abs(grandDiff) < 0.005 ? "text-green-600" : "text-red-600"
-                          }`}
-                        >
-                          {fmtBRL(grandDiff)}
-                        </TableCell>
+                        {!blind && (
+                          <TableCell
+                            className={`text-right font-semibold ${
+                              Math.abs(grandDiff) < 0.005 ? "text-green-600" : "text-red-600"
+                            }`}
+                          >
+                            {fmtBRL(grandDiff)}
+                          </TableCell>
+                        )}
                       </TableRow>
                     </TableFooter>
                   </Table>
@@ -663,7 +711,7 @@ export function CashClosingDialog({
                     rows={2}
                   />
                 </div>
-                {Math.abs(grandDiff) >= 0.005 && (
+                {!blind && Math.abs(grandDiff) >= 0.005 && (
                   <div className="flex items-start gap-2 rounded-md border border-red-500/40 bg-red-500/10 p-3 text-sm">
                     <AlertTriangle className="h-4 w-4 mt-0.5 text-red-600" />
                     <div>
@@ -752,27 +800,31 @@ export function CashClosingDialog({
 
             {step === 4 && (
               <div className="space-y-3 text-sm">
-                <div className="grid grid-cols-3 gap-3">
-                  <div className="rounded-md border p-3">
-                    <div className="text-xs text-muted-foreground">Sistema</div>
-                    <div className="font-semibold">{fmtBRL(grandSystem)}</div>
-                  </div>
+                <div className={blind ? "grid grid-cols-1 gap-3" : "grid grid-cols-3 gap-3"}>
+                  {!blind && (
+                    <div className="rounded-md border p-3">
+                      <div className="text-xs text-muted-foreground">Sistema</div>
+                      <div className="font-semibold">{fmtBRL(grandSystem)}</div>
+                    </div>
+                  )}
                   <div className="rounded-md border p-3">
                     <div className="text-xs text-muted-foreground">Conferido</div>
                     <div className="font-semibold">{fmtBRL(grandCounted)}</div>
                   </div>
-                  <div className="rounded-md border p-3">
-                    <div className="text-xs text-muted-foreground">Diferença</div>
-                    <div
-                      className={`font-semibold ${
-                        Math.abs(grandDiff) < 0.005 ? "text-green-600" : "text-red-600"
-                      }`}
-                    >
-                      {fmtBRL(grandDiff)}
+                  {!blind && (
+                    <div className="rounded-md border p-3">
+                      <div className="text-xs text-muted-foreground">Diferença</div>
+                      <div
+                        className={`font-semibold ${
+                          Math.abs(grandDiff) < 0.005 ? "text-green-600" : "text-red-600"
+                        }`}
+                      >
+                        {fmtBRL(grandDiff)}
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </div>
-                {Math.abs(grandDiff) >= 0.005 && (
+                {!blind && Math.abs(grandDiff) >= 0.005 && (
                   <div className="flex items-start gap-2 rounded-md border border-yellow-500/40 bg-yellow-500/10 p-3">
                     <AlertTriangle className="h-4 w-4 mt-0.5 text-yellow-600" />
                     <div>
@@ -842,7 +894,7 @@ export function CashClosingDialog({
               disabled={
                 loading ||
                 (step === 1 && !allPendingResolved) ||
-                (step === 2 && Math.abs(grandDiff) >= 0.005) ||
+                (step === 2 && (blind ? blindIncomplete : Math.abs(grandDiff) >= 0.005)) ||
                 (step === 3 && (!stockAllCounted || stockNeedsNote))
               }
             >

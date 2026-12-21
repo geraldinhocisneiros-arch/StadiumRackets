@@ -16,6 +16,7 @@ import { Route as ClienteRouteImport } from './routes/cliente'
 import { Route as ClientesRouteImport } from './routes/clientes'
 import { Route as CobrancasRouteImport } from './routes/cobrancas'
 import { Route as ComissaoJohnyRouteImport } from './routes/comissao-johny'
+import { Route as DivergenciasRouteImport } from './routes/divergencias'
 import { Route as EscolinhaKidsRouteImport } from './routes/escolinha-kids'
 import { Route as EscolinhasRouteImport } from './routes/escolinhas'
 import { Route as EsperaRouteImport } from './routes/espera'
@@ -98,6 +99,11 @@ const CobrancasRoute = CobrancasRouteImport.update({
 const ComissaoJohnyRoute = ComissaoJohnyRouteImport.update({
   id: '/comissao-johny',
   path: '/comissao-johny',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DivergenciasRoute = DivergenciasRouteImport.update({
+  id: '/divergencias',
+  path: '/divergencias',
   getParentRoute: () => rootRouteImport,
 } as any)
 const EscolinhaKidsRoute = EscolinhaKidsRouteImport.update({
@@ -351,6 +357,7 @@ export interface FileRoutesByFullPath {
   '/clientes': typeof ClientesRouteWithChildren
   '/cobrancas': typeof CobrancasRoute
   '/comissao-johny': typeof ComissaoJohnyRoute
+  '/divergencias': typeof DivergenciasRoute
   '/escolinha-kids': typeof EscolinhaKidsRoute
   '/escolinhas': typeof EscolinhasRoute
   '/espera': typeof EsperaRoute
@@ -408,6 +415,7 @@ export interface FileRoutesByTo {
   '/clientes': typeof ClientesRouteWithChildren
   '/cobrancas': typeof CobrancasRoute
   '/comissao-johny': typeof ComissaoJohnyRoute
+  '/divergencias': typeof DivergenciasRoute
   '/escolinha-kids': typeof EscolinhaKidsRoute
   '/escolinhas': typeof EscolinhasRoute
   '/espera': typeof EsperaRoute
@@ -465,6 +473,7 @@ export interface FileRoutesById {
   '/clientes': typeof ClientesRouteWithChildren
   '/cobrancas': typeof CobrancasRoute
   '/comissao-johny': typeof ComissaoJohnyRoute
+  '/divergencias': typeof DivergenciasRoute
   '/escolinha-kids': typeof EscolinhaKidsRoute
   '/escolinhas': typeof EscolinhasRoute
   '/espera': typeof EsperaRoute
@@ -524,6 +533,7 @@ export interface FileRouteTypes {
     | '/clientes'
     | '/cobrancas'
     | '/comissao-johny'
+    | '/divergencias'
     | '/escolinha-kids'
     | '/escolinhas'
     | '/espera'
@@ -581,6 +591,7 @@ export interface FileRouteTypes {
     | '/clientes'
     | '/cobrancas'
     | '/comissao-johny'
+    | '/divergencias'
     | '/escolinha-kids'
     | '/escolinhas'
     | '/espera'
@@ -637,6 +648,7 @@ export interface FileRouteTypes {
     | '/clientes'
     | '/cobrancas'
     | '/comissao-johny'
+    | '/divergencias'
     | '/escolinha-kids'
     | '/escolinhas'
     | '/espera'
@@ -695,6 +707,7 @@ export interface RootRouteChildren {
   ClientesRoute: typeof ClientesRouteWithChildren
   CobrancasRoute: typeof CobrancasRoute
   ComissaoJohnyRoute: typeof ComissaoJohnyRoute
+  DivergenciasRoute: typeof DivergenciasRoute
   EscolinhaKidsRoute: typeof EscolinhaKidsRoute
   EscolinhasRoute: typeof EscolinhasRoute
   EsperaRoute: typeof EsperaRoute
@@ -781,6 +794,13 @@ declare module '@tanstack/react-router' {
       path: '/comissao-johny'
       fullPath: '/comissao-johny'
       preLoaderRoute: typeof ComissaoJohnyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/divergencias': {
+      id: '/divergencias'
+      path: '/divergencias'
+      fullPath: '/divergencias'
+      preLoaderRoute: typeof DivergenciasRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/escolinha-kids': {
@@ -1193,6 +1213,7 @@ const rootRouteChildren: RootRouteChildren = {
   ClientesRoute: ClientesRouteWithChildren,
   CobrancasRoute: CobrancasRoute,
   ComissaoJohnyRoute: ComissaoJohnyRoute,
+  DivergenciasRoute: DivergenciasRoute,
   EscolinhaKidsRoute: EscolinhaKidsRoute,
   EscolinhasRoute: EscolinhasRoute,
   EsperaRoute: EsperaRoute,
