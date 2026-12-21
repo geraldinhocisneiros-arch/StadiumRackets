@@ -545,6 +545,17 @@ export function AppLayout({ children }: { children: ReactNode }) {
 
   const [groupOpen, setGroupOpen] = useState<Record<string, boolean>>({});
 
+  // Avisos que NÃO abrem o pop-up de ciência. O aviso diário de tarefas usa a
+  // mesma lista para saber se há um pop-up de ciência na fila e esperar a vez.
+  const ackExcludeKinds = [
+    "booking_created",
+    "fixed_schedule_created",
+    "booking_confirm_4h",
+    // No Caixa o aviso de cancelamento tardio cobriria o formulário
+    // de lançamento que ele mesmo abriu; volta nas outras telas.
+    ...(location.pathname === "/caixa" ? ["professor_late_cancel"] : []),
+  ];
+
   // Tarefas em aberto da pessoa: vira um círculo vermelho ao lado de "Gestão"
   // (e no botão do menu no celular) até ela concluir.
   const openTasks = useOpenTaskCount(user?.id, location.pathname);
@@ -890,21 +901,13 @@ export function AppLayout({ children }: { children: ReactNode }) {
           )}
           {children}
         </main>
-        <NotificationAckModal
-          excludeKinds={[
-            "booking_created",
-            "fixed_schedule_created",
-            "booking_confirm_4h",
-            // No Caixa o aviso de cancelamento tardio cobriria o formulário
-            // de lançamento que ele mesmo abriu; volta nas outras telas.
-            ...(location.pathname === "/caixa" ? ["professor_late_cancel"] : []),
-          ]}
-        />
+        <NotificationAckModal excludeKinds={ackExcludeKinds} />
         <OpenDebtReminderDialog enabled={isFrontDeskStaff && canSeeDebt} />
         <ClassRollReminderDialog enabled={isFrontDeskStaff} />
         <TaskDailyReminderDialog
           enabled={!!user}
           currentPath={location.pathname}
+          ackExcludeKinds={ackExcludeKinds}
         />
         <CobrancaFollowupReminderDialog enabled={isFrontDeskStaff && canSeeDebt} />
       </div>
