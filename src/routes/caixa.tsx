@@ -1513,7 +1513,7 @@ function CaixaPage() {
           <td>${esc(p.start_time?.slice(0, 5) ?? "—")}</td>
           <td>${esc(p.end_time?.slice(0, 5) ?? "—")}</td>
           <td>${esc(methodLabel(p.method))}</td>
-          <td>${esc(p.to_account && p.received === false ? "C/C" : p.received ? "Recebido" : "Pendente")}${p.to_account && p.received === true ? " / C.C." : ""}</td>
+          <td>${esc(p.to_account && p.received === false ? "Conta corrente" : p.received ? "Recebido" : "Pendente")}${p.to_account && p.received === true ? " / Conta corrente" : ""}</td>
           <td style="text-align:right">${esc(fmtBRL(eff))}${passthrough > 0 ? `<br><span style="font-size:10px;color:#666">bruto ${esc(fmtBRL(Number(p.amount)))} − ${esc(fmtBRL(passthrough))} repasse</span>` : ""}</td>
         </tr>`;
       })
@@ -2615,14 +2615,14 @@ function CaixaPage() {
                         <div className="flex flex-col gap-1">
                           {isAE ? (
                             <Badge variant="outline" title={p.notes ?? undefined}>
-                              {p.account_direction === "credito" ? "Crédito C/C" : "Débito C/C"}
+                              {p.account_direction === "credito" ? "Adicionado na conta corrente" : "Retirado da conta corrente"}
                             </Badge>
                           ) : p.to_account && p.received === false ? (
-                            <Badge variant="secondary">C/C</Badge>
+                            <Badge variant="secondary">Conta corrente</Badge>
                           ) : (
                             <>
                               {p.received ? <Badge>Recebido</Badge> : <Badge variant="outline">Pendente</Badge>}
-                              {p.to_account && <Badge variant="secondary">C/C</Badge>}
+                              {p.to_account && <Badge variant="secondary">Conta corrente</Badge>}
                             </>
                           )}
                         </div>
