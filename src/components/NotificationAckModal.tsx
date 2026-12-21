@@ -437,6 +437,21 @@ export function NotificationAckModal({ excludeKinds = [] }: { excludeKinds?: str
                   <Receipt className="h-4 w-4 mr-1" /> Lançar no caixa
                 </Button>
               </>
+            ) : current?.kind === "task_assigned" && !isDigest ? (
+              <>
+                <Button variant="outline" onClick={onAck} disabled={ackingId != null}>
+                  OK, ciente
+                </Button>
+                <Button
+                  onClick={() => {
+                    onAck();
+                    void navigate({ to: "/tarefas" });
+                  }}
+                  disabled={ackingId != null}
+                >
+                  Abrir Gestão
+                </Button>
+              </>
             ) : isDigest ? (
               <Button onClick={onAckAll} disabled={ackingId != null}>
                 OK, ciente de todos ({bulkAckable.length})

@@ -150,6 +150,12 @@ export function useNotifications(userId: string | null | undefined) {
           // Exceções): esses avisos não aparecem mais no sino nem como pop-up.
           return false;
         }
+        if (n.kind === "task_assigned") {
+          // "Nova tarefa adicionada": uma linha por responsável, direcionada
+          // via user_id. A equipe enxerga todas as linhas da tabela, então sem
+          // este caso cada pessoa veria o aviso dos outros.
+          return !!userId && n.user_id === userId;
+        }
         if (n.kind === "professor_late_cancel") {
           // Uma linha por recepcionista, direcionada via user_id. Tem
           // client_id preenchido, então sem esse caso o próprio cliente
@@ -262,7 +268,8 @@ export function useNotifications(userId: string | null | undefined) {
             // quando várias instâncias do hook estão montadas.
             const alreadyShown = globalShownToastIds.has(n.id);
             if (belongs && !alreadyShown) {
-              if (n.kind === "court_waitlist_joined" || n.kind === "court_waitlist_left") {              } else if (n.kind === "court_waitlist_joined" || n.kind === "court_waitlist_left") {
+              if (n.kind === "court_waitlist_joined" || n.kind === "court_waitlist_left") {
+              } else if (n.kind === "court_waitlist_joined" || n.kind === "court_waitlist_left") {
                 globalShownToastIds.add(n.id);
                 const meta = (n.metadata ?? {}) as {
                   waitlist_date?: string;
