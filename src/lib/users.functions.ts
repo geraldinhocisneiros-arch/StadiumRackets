@@ -16,8 +16,41 @@ export const revokeUserAccess = createServerFn({ method: "POST" })
     if (data.userId === context.userId) throw new Error("Você não pode revogar o próprio acesso");
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { error } = await supabaseAdmin.auth.admin.deleteUser(data.userId);
-    if (error) throw new Error(error.message);
+    const { data: roles, error: rolesErr } = await supabaseAdmin
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", data.userId);
+    if (rolesErr) throw new Error(rolesErr.message);
+    const isStaff = (roles ?? []).some((r) =>
+      ["admin", "diretoria", "recepcionista"].includes(r.role),
+    );
+
+    // Sem histórico de equipe: apaga a conta de vez. Se o banco recusar
+    // (algum registro ainda aponta pra ela), cai na exclusão com histórico.
+    if (!isStaff) {
+      const { error } = await supabaseAdmin.auth.admin.deleteUser(data.userId);
+      if (!error) return { ok: true };
+    }
+
+    // Equipe: o login acaba e o e-mail fica livre (soft delete do Supabase),
+    // mas o perfil permanece, senão fechamentos e pagamentos perderiam o nome
+    // de quem registrou. Os papéis saem por último: se algo falhar no meio,
+    // tentar de novo volta a passar por aqui, e não pela exclusão definitiva.
+    const { error: softErr } = await supabaseAdmin.auth.admin.deleteUser(data.userId, true);
+    if (softErr) throw new Error(softErr.message);
+
+    const results = [
+      await supabaseAdmin
+        .from("profiles")
+        .update({ removed_at: new Date().toISOString() })
+        .eq("id", data.userId),
+      await supabaseAdmin.from("user_permissions").delete().eq("user_id", data.userId),
+      await supabaseAdmin.from("client_portal_users").delete().eq("user_id", data.userId),
+      await supabaseAdmin.from("teachers").update({ user_id: null }).eq("user_id", data.userId),
+      await supabaseAdmin.from("user_roles").delete().eq("user_id", data.userId),
+    ];
+    const failed = results.find((r) => r.error);
+    if (failed?.error) throw new Error(failed.error.message);
     return { ok: true };
   });
 

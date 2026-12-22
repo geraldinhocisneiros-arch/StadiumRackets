@@ -2582,6 +2582,7 @@ export type Database = {
           full_name: string
           id: string
           nav_menu_order: Json | null
+          removed_at: string | null
           updated_at: string
         }
         Insert: {
@@ -2590,6 +2591,7 @@ export type Database = {
           full_name?: string
           id: string
           nav_menu_order?: Json | null
+          removed_at?: string | null
           updated_at?: string
         }
         Update: {
@@ -2598,6 +2600,7 @@ export type Database = {
           full_name?: string
           id?: string
           nav_menu_order?: Json | null
+          removed_at?: string | null
           updated_at?: string
         }
         Relationships: []

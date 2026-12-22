@@ -158,7 +158,11 @@ function UsuariosPage() {
   const load = async () => {
     setLoading(true);
     const [profilesRes, rolesRes, portalRes, teachersRes, pendingClientRes] = await Promise.all([
-      supabase.from("profiles").select("id, full_name, email").order("full_name"),
+      supabase
+        .from("profiles")
+        .select("id, full_name, email")
+        .is("removed_at", null)
+        .order("full_name"),
       supabase.from("user_roles").select("user_id, role"),
       supabase.from("client_portal_users").select("user_id, clients(full_name)"),
       supabase.from("teachers").select("user_id, name"),
@@ -232,7 +236,7 @@ function UsuariosPage() {
     const label = u.full_name || u.email || "este usuário";
     if (
       !(await confirm(
-        `Revogar o acesso de ${label}?\n\nO login será removido, mas o cadastro da pessoa (cliente/professor) é mantido no sistema.`,
+        `Revogar o acesso de ${label}?\n\nO login será removido e a pessoa sai desta lista. O cadastro (cliente/professor) e o histórico do que ela registrou são mantidos.`,
       ))
     )
       return;
