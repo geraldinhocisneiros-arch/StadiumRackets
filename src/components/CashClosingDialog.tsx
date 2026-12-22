@@ -84,11 +84,12 @@ export function CashClosingDialog({
   onOpenChange: (v: boolean) => void;
   onClosed?: () => void;
 }) {
-  // Conferência às cegas: quem não é admin/diretoria (a recepcionista) conta o
-  // dinheiro sem ver o que o sistema espera. A divergência é calculada e
-  // gravada normalmente, mas só aparece para admin/diretoria (/divergencias).
-  const { isAdmin, isDiretoria } = useAuth();
-  const blind = !isAdmin && !isDiretoria;
+  // Conferência às cegas: a recepcionista conta o dinheiro sem ver o que o
+  // sistema espera — mesmo que também tenha o papel de admin/diretoria (há
+  // recepcionistas com os dois). A divergência é calculada e gravada
+  // normalmente, mas só aparece para admin/diretoria (/divergencias).
+  const { isAdmin, isDiretoria, isRecepcionista } = useAuth();
+  const blind = isRecepcionista || (!isAdmin && !isDiretoria);
 
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [loading, setLoading] = useState(false);
