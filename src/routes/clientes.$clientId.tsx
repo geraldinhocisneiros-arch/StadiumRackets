@@ -57,7 +57,7 @@ import {
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { ClientDialog } from "@/routes/clientes";
-import { buildWhatsAppUrl, logWhatsAppSent, openWhatsApp } from "@/lib/whatsapp";
+import { buildWhatsAppUrl, isMobileDevice, logWhatsAppSent, openWhatsApp } from "@/lib/whatsapp";
 import { ClientPortalAccess } from "@/components/ClientPortalAccess";
 import { ClientSchedulesCard } from "@/components/ClientSchedulesCard";
 import { ClientAttendanceCard } from "@/components/ClientAttendanceCard";
@@ -636,9 +636,9 @@ function ClientDetailPage() {
       toast.error("Cliente sem telefone cadastrado.");
       return;
     }
-    // O link wa.me só aceita texto — não há como anexar arquivo por ele.
-    // Por isso o PDF é salvo no Storage e a mensagem leva um link
-    // assinado (válido por 30 dias) para o cliente abrir o extrato.
+    // O link do WhatsApp só aceita texto, não arquivo. No celular, o menu de
+    // compartilhar entrega o PDF direto ao WhatsApp. No computador, o PDF é
+    // baixado e a conversa do cliente abre pronta para anexá-lo.
     const doc = generatePDF(false, range);
     const fileName = `extrato-${client.full_name.replace(/\s+/g, "_")}.pdf`;
     const phoneDigits = client.phone.replace(/\D/g, "");
@@ -650,47 +650,28 @@ function ClientDetailPage() {
           ? `tem ${fmtBRL(balance)} de crédito disponível`
           : "está com o saldo zerado";
 
-    // Abre a aba já no clique (antes do await) para o navegador não bloquear o pop-up.
-    const waWindow = window.open("about:blank", "stadium_whatsapp_web");
+    const msg = `Olá, ${client.full_name.split(" ")[0]}! Tudo bem? Aqui é da Stadium Rackets. 🎾\n\nSegue em PDF o extrato da sua conta aqui no clube.\n\nHoje sua conta ${balLabel}.\n\nQualquer dúvida, é só chamar!`;
 
-    let link: string | null = null;
-    const toastId = toast.loading("Gerando link do extrato...");
-    try {
-      const path = `${client.id}/extrato-${Date.now()}.pdf`;
-      const { error: upErr } = await supabase.storage
-        .from("client-statements")
-        .upload(path, doc.output("blob"), { contentType: "application/pdf", upsert: false });
-      if (upErr) throw upErr;
-      const { data: signed, error: signErr } = await supabase.storage
-        .from("client-statements")
-        .createSignedUrl(path, 60 * 60 * 24 * 30, { download: fileName });
-      if (signErr || !signed?.signedUrl) throw signErr ?? new Error("Link não gerado");
-      link = signed.signedUrl;
-    } catch (err) {
-      console.error("[extrato] falha ao gerar link", err);
-    } finally {
-      toast.dismiss(toastId);
+    const file = new File([doc.output("blob")], fileName, { type: "application/pdf" });
+    if (isMobileDevice() && navigator.canShare?.({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], text: msg });
+        void logWhatsAppSent(client.id, "extrato");
+        return;
+      } catch (err) {
+        // Fechou o menu sem enviar: não abre mais nada.
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        console.error("[extrato] falha ao compartilhar", err);
+      }
     }
 
-    const extratoLine = link
-      ? `Segue o extrato da sua conta aqui no clube:\n${link}\n(link válido por 30 dias)`
-      : "Segue o extrato da sua conta aqui no clube.";
-    const msg = `Olá, ${client.full_name.split(" ")[0]}! Tudo bem? Aqui é da Stadium Rackets. 🎾\n\n${extratoLine}\n\nHoje sua conta ${balLabel}.\n\nQualquer dúvida, é só chamar!`;
-    const url = buildWhatsAppUrl(number, msg);
-    if (waWindow) {
-      waWindow.location.href = url;
-      waWindow.focus();
-    } else {
-      openWhatsApp(url);
-    }
+    doc.save(fileName);
+    openWhatsApp(buildWhatsAppUrl(number, msg));
     void logWhatsAppSent(client.id, "extrato");
-
-    if (link) {
-      toast.success("WhatsApp aberto com o link do extrato na mensagem.");
-    } else {
-      doc.save(fileName);
-      toast.error("Não foi possível gerar o link. O PDF foi baixado — anexe-o na conversa.");
-    }
+    toast.info("Falta anexar o PDF", {
+      description: `O extrato foi baixado: ${fileName}. Arraste-o para a conversa do WhatsApp e envie.`,
+      duration: 20000,
+    });
   };
 
   const openPdfRange = (mode: "download" | "whatsapp") => {
