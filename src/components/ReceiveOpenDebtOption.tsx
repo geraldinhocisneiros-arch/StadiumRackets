@@ -6,6 +6,7 @@ import { fmtBRL } from "@/lib/format";
 import {
   EMPTY_RECEIVE_OPEN_DEBT,
   fetchClientOpenDebt,
+  receiveOpenDebtAmount,
   type OpenDebt,
   type ReceiveOpenDebtValue,
 } from "@/lib/open-debt";
@@ -20,10 +21,16 @@ export function ReceiveOpenDebtOption({
   clientId,
   value,
   onChange,
+  inAmountField = false,
+  otherAmount = 0,
 }: {
   clientId: string | null | undefined;
   value: ReceiveOpenDebtValue;
   onChange: (v: ReceiveOpenDebtValue) => void;
+  /** O débito já foi para o campo Valor do lançamento (não vira outro). */
+  inAmountField?: boolean;
+  /** Valor do lançamento principal, para mostrar o total cobrado. */
+  otherAmount?: number;
 }) {
   const [openDebt, setOpenDebt] = useState<OpenDebt | null>(null);
 
@@ -56,14 +63,20 @@ export function ReceiveOpenDebtOption({
             })
           }
         />
-        💰 Receber também o débito em aberto ({fmtBRL(openDebt.geralDebt)})
+        💰 {inAmountField ? "Receber o débito em aberto" : "Receber também o débito em aberto"} ({fmtBRL(openDebt.geralDebt)})
       </label>
       {!value.checked && (
         <p className="text-xs text-rose-900/80 dark:text-rose-100/80">
           Cliente está negativo — aproveite pra cobrar o saldo junto com este lançamento.
         </p>
       )}
-      {value.checked && (
+      {value.checked && inAmountField && (
+        <p className="text-xs text-rose-900/80 dark:text-rose-100/80">
+          Valor preenchido abaixo, como pagamento recebido na conta corrente. Falta só a forma de
+          pagamento. Para receber uma parte, mude o Valor.
+        </p>
+      )}
+      {value.checked && !inAmountField && (
         <div className="space-y-1">
           <Label className="text-xs">Valor do débito a receber (R$)</Label>
           <Input
@@ -78,6 +91,12 @@ export function ReceiveOpenDebtOption({
             Entra como lançamento separado (crédito na conta corrente), com a mesma forma de
             pagamento. Pode ser parcial.
           </p>
+          {otherAmount > 0 && receiveOpenDebtAmount(value) > 0 && (
+            <p className="text-xs font-medium">
+              Serão 2 lançamentos: {fmtBRL(otherAmount)} + {fmtBRL(receiveOpenDebtAmount(value))} ={" "}
+              {fmtBRL(otherAmount + receiveOpenDebtAmount(value))}
+            </p>
+          )}
         </div>
       )}
     </div>

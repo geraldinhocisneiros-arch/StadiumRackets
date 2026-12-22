@@ -222,6 +222,11 @@ function CaixaPage() {
   // "Pagar junto": cliente negativo pagando outra coisa no caixa (quadra,
   // produto, aula) — oferece receber o débito em aberto no mesmo lançamento.
   const [receiveDebt, setReceiveDebt] = useState<ReceiveOpenDebtValue>(EMPTY_RECEIVE_OPEN_DEBT);
+  // Débito em aberto levado para o próprio campo Valor (categoria Conta
+  // Corrente, sem outro valor): vira UM lançamento só, não um à parte.
+  const [debtInAmount, setDebtInAmount] = useState<
+    { clientId: string; categoryId: string; amount: string } | null
+  >(null);
 
   // edit dialog
   const [editOpen, setEditOpen] = useState(false);
@@ -833,8 +838,11 @@ function CaixaPage() {
   // não em lançamentos que já mexem na conta corrente (crédito/débito, que
   // já são cobrança/quitação).
   const canOfferReceiveDebt = (f: FormState) => {
-    if (f.clientIds.length !== 1 || !f.categoryId || f.accountDirection) return false;
+    if (f.clientIds.length !== 1 || !f.categoryId) return false;
     const norm = normalizeCategoryName(categories.find((c) => c.id === f.categoryId)?.name);
+    // Crédito na Conta Corrente continua oferecendo: sumir com a opção já
+    // marcada descartava o débito sem avisar.
+    if (f.accountDirection && !(f.accountDirection === "credito" && norm === "mensalista")) return false;
     return ![
       "pendencia avulsa",
       "debito avulso",
@@ -843,6 +851,68 @@ function CaixaPage() {
       "credito gympass",
     ].includes(norm);
   };
+
+  // Só dá para juntar no campo Valor se ele está vazio (ou já é o próprio
+  // débito); com outro valor digitado, o débito segue como lançamento à parte.
+  const debtFitsInAmount = (f: FormState, debt: ReceiveOpenDebtValue) => {
+    const norm = normalizeCategoryName(categories.find((c) => c.id === f.categoryId)?.name);
+    if (norm !== "mensalista" || !debt.checked || receiveOpenDebtAmount(debt) <= 0) return false;
+    const typed = Number(String(f.amount).replace(",", ".")) || 0;
+    return typed === 0 || Math.abs(typed - receiveOpenDebtAmount(debt)) < 0.005;
+  };
+
+  const putDebtInAmount = (debt: ReceiveOpenDebtValue) => {
+    const amount = receiveOpenDebtAmount(debt).toFixed(2);
+    setReceiveDebt({ checked: true, amount });
+    setDebtInAmount({ clientId: form.clientIds[0], categoryId: form.categoryId, amount });
+    setAmountManuallyEdited(true);
+    setForm((f) => ({
+      ...f,
+      amount,
+      discountPercent: "",
+      accountDirection: "credito",
+      received: true,
+      court: "",
+      startTime: "",
+      endTime: "",
+    }));
+  };
+
+  const handleReceiveDebtChange = (v: ReceiveOpenDebtValue) => {
+    if (debtInAmount && !v.checked) {
+      setDebtInAmount(null);
+      setReceiveDebt(EMPTY_RECEIVE_OPEN_DEBT);
+      setAmountManuallyEdited(false);
+      setForm((f) => ({ ...f, amount: "", accountDirection: "" }));
+      return;
+    }
+    // Com quadra/horário preenchidos é um jogo: não apaga, fica à parte.
+    if (
+      v.checked && !receiveDebt.checked && !form.court && !form.startTime &&
+      debtFitsInAmount(form, v)
+    ) {
+      putDebtInAmount(v);
+      return;
+    }
+    setReceiveDebt(v);
+  };
+
+  // Trocou cliente, categoria ou a opção de conta corrente: o débito não vale
+  // mais para este lançamento, então sai do campo Valor.
+  useEffect(() => {
+    if (!debtInAmount) return;
+    if (
+      form.clientIds.length === 1 &&
+      form.clientIds[0] === debtInAmount.clientId &&
+      form.categoryId === debtInAmount.categoryId &&
+      form.accountDirection === "credito"
+    )
+      return;
+    setDebtInAmount(null);
+    setReceiveDebt(EMPTY_RECEIVE_OPEN_DEBT);
+    setAmountManuallyEdited(false);
+    setForm((f) => (f.amount === debtInAmount.amount ? { ...f, amount: "" } : f));
+  }, [debtInAmount, form.clientIds, form.categoryId, form.accountDirection]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -923,7 +993,13 @@ function CaixaPage() {
       toast.error("Marque Crédito ou Débito em conta corrente para esta categoria.");
       return;
     }
-    const debtToReceive = canOfferReceiveDebt(form) ? receiveOpenDebtAmount(receiveDebt) : 0;
+    if (debtInAmount && !(Number(form.amount) > 0)) {
+      toast.error("Informe o valor do débito a receber.");
+      return;
+    }
+    // Já está no campo Valor: não lança de novo à parte.
+    const debtToReceive =
+      !debtInAmount && canOfferReceiveDebt(form) ? receiveOpenDebtAmount(receiveDebt) : 0;
     const debtCreditCatId =
       categories.find((c) => normalizeCategoryName(c.name) === "pendencia avulsa")?.id ??
       categories.find((c) => normalizeCategoryName(c.name) === "mensalista")?.id;
@@ -951,7 +1027,8 @@ function CaixaPage() {
       });
     } else {
       const single = form.clientIds[0] ?? null;
-      rows = [buildInsertPayload(form, single)];
+      const row = buildInsertPayload(form, single);
+      rows = [debtInAmount && !row.notes ? { ...row, notes: OPEN_DEBT_SETTLEMENT_NOTE } : row];
     }
 
     // Mensalidade da Escolinha Pickleball paga junto com o Play: o Play vira
@@ -1079,6 +1156,7 @@ function CaixaPage() {
       setAmountManuallyEdited(false);
       setReceiptFile(null);
       setReceiveDebt(EMPTY_RECEIVE_OPEN_DEBT);
+      setDebtInAmount(null);
       if (debtToReceive > 0) toast.success(`Débito em aberto recebido: ${fmtBRL(debtToReceive)}`);
       loadAll();
       // Oferece envio de WhatsApp para cada cliente vinculado ao pagamento.
@@ -1930,7 +2008,9 @@ function CaixaPage() {
           <ReceiveOpenDebtOption
             clientId={f.clientIds[0]}
             value={receiveDebt}
-            onChange={setReceiveDebt}
+            onChange={handleReceiveDebtChange}
+            inAmountField={!!debtInAmount}
+            otherAmount={Number(f.amount) || 0}
           />
         )}
 
@@ -2233,7 +2313,9 @@ function CaixaPage() {
                       const cat = categories.find((c) => c.id === f.categoryId);
                       const norm = normalizeCategoryName(cat?.name);
                       const apply = () => {
-                        if (next === "credito" && norm === "mensalista") {
+                        if (isCreate && next === "credito" && debtFitsInAmount(form, receiveDebt)) {
+                          putDebtInAmount(receiveDebt);
+                        } else if (next === "credito" && norm === "mensalista") {
                           update({ accountDirection: next, received: true, court: "", startTime: "", endTime: "" });
                         } else {
                           update({ accountDirection: next });
@@ -2378,6 +2460,7 @@ function CaixaPage() {
                 setAmountManuallyEdited(false);
                 setReceiptFile(null);
                 setReceiveDebt(EMPTY_RECEIVE_OPEN_DEBT);
+                setDebtInAmount(null);
               }
               setOpen(v);
             }}
