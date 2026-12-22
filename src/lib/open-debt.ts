@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { fmtBRL } from "@/lib/format";
+import { normalizeCategoryName } from "@/lib/category";
 import { courtShort } from "@/lib/court-map";
 
 /**
@@ -95,10 +96,41 @@ function hourLabel(t: string): string {
 }
 
 function itemLabel(it: OpenDebtItem): string {
-  if (it.court != null && it.start_time) return `Locação ${courtShort(it.court)} ${hourLabel(it.start_time)}`;
+  if (it.court != null && it.start_time)
+    return `Locação ${courtShort(it.court)} ${hourLabel(it.start_time)}`;
   const desc = (it.description ?? "").trim() || "Lançamento";
+  const mensalidade = mensalidadeLabel(desc);
+  if (mensalidade) return mensalidade;
   return desc.length > 40 ? `${desc.slice(0, 39)}…` : desc;
 }
+
+const MESES =
+  /(janeiro|fevereiro|março|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)/i;
+
+/**
+ * "Mensalidade pickleball — dezembro/26" → "Mensalidade de dezembro do
+ * Pickleball". Mensalidade se refere ao mês, nunca a um dia: o dia em que
+ * ela foi gerada (1º) não é o vencimento do aluno.
+ */
+function mensalidadeLabel(desc: string): string | null {
+  const n = desc
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+  if (!n.startsWith("mensalidade")) return null;
+  const mes = MESES.exec(desc)?.[1]?.toLowerCase().replace("marco", "março");
+  const esporte = n.includes("pickle")
+    ? " do Pickleball"
+    : n.includes("tenis")
+      ? " do Tênis"
+      : n.includes("escolinha")
+        ? " da Escolinha"
+        : "";
+  return mes ? `Mensalidade de ${mes}${esporte}` : `Mensalidade${esporte}`;
+}
+
+export const isMensalidade = (it: OpenDebtItem) =>
+  it.court == null && mensalidadeLabel(it.description ?? "") != null;
 
 const MAX_ITEMS_IN_MESSAGE = 5;
 
@@ -118,7 +150,9 @@ export function formatOpenDebtItems(items: OpenDebtItem[], debt: number): string
   }
   for (const it of shown) {
     lines.push(
-      `• ${ddmm(it.booking_date ?? it.entry_date)} — ${itemLabel(it)} — ${fmtBRL(Number(it.amount))}`,
+      isMensalidade(it)
+        ? `• ${itemLabel(it)} — ${fmtBRL(Number(it.amount))}`
+        : `• ${ddmm(it.booking_date ?? it.entry_date)} — ${itemLabel(it)} — ${fmtBRL(Number(it.amount))}`,
     );
   }
   const sum = items.reduce((s, it) => s + Number(it.amount || 0), 0);
@@ -143,15 +177,13 @@ export async function buildOpenDebtReminder(
   if (!open || open.debt <= 0) return null;
   const items = await fetchOpenDebtItems(clientId);
   const lines = formatOpenDebtItems(items, open.debt);
-  const quem = dependentFirstName ? `${dependentFirstName} tem` : "você tem";
+  const onde = dependentFirstName ? `na conta de ${dependentFirstName}` : "na sua conta";
   return (
-    `*Lembrete:* ${quem} um saldo em aberto de *${fmtBRL(open.debt)}*` +
+    `Ah, e só pra você saber: ficou um valor de *${fmtBRL(open.debt)}* pra acertar ${onde}` +
     (lines.length ? `, referente a:\n${lines.join("\n")}` : ".") +
     (CLUB_PIX_KEY
-      ? `\n\nQuando vier ao clube, passe na recepção pra atualizar, ou se preferir, já pode fazer o Pix:\n` +
-        pixLine() +
-        `Depois é só mandar o comprovante aqui.`
-      : `\n\nQuando vier ao clube, passe na recepção pra atualizar.`)
+      ? `\n\nSe preferir, pode fazer o Pix:\n` + pixLine() + `e mandar o comprovante por aqui.`
+      : "")
   );
 }
 
@@ -176,7 +208,7 @@ export async function insertOpenDebtSettlement(params: {
   const amount = Math.round(params.amount * 100) / 100;
   if (amount <= 0) return { error: null };
   const { data: cats } = await supabase.from("client_categories").select("id, name");
-  const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+  const norm = (s: string) => normalizeCategoryName(s);
   const byName = (n: string) => (cats ?? []).find((c) => norm(c.name) === n)?.id ?? null;
   const categoryId = byName("pendencia avulsa") ?? byName("mensalista");
   if (!categoryId) {

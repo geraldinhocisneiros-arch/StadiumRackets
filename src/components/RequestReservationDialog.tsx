@@ -21,7 +21,10 @@ import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
 import { courtLabel, fmtDateBR, hourLabel, hourEndLabel } from "@/lib/court-map";
 import { buildWhatsAppUrl, normalizePhoneForWhatsApp, openWhatsApp } from "@/lib/whatsapp";
-import { createCourtBookingPaymentPreference } from "@/lib/payments.functions";
+import {
+  createCourtBookingPaymentPreference,
+  getOnlinePaymentEnabled,
+} from "@/lib/payments.functions";
 import { toast } from "sonner";
 
 interface Props {
@@ -69,6 +72,19 @@ export function RequestReservationDialog({
   const [selectedClient, setSelectedClient] = useState("");
   const [otherName, setOtherName] = useState("");
   const createPreferenceFn = useServerFn(createCourtBookingPaymentPreference);
+  const onlineEnabledFn = useServerFn(getOnlinePaymentEnabled);
+  const [onlinePaymentEnabled, setOnlinePaymentEnabled] = useState(false);
+
+  useEffect(() => {
+    if (!open || !clientId) return;
+    let cancelled = false;
+    onlineEnabledFn()
+      .then((r) => !cancelled && setOnlinePaymentEnabled(r.enabled))
+      .catch(() => !cancelled && setOnlinePaymentEnabled(false));
+    return () => {
+      cancelled = true;
+    };
+  }, [open, clientId, onlineEnabledFn]);
 
   useEffect(() => {
     if (!open || !isTeacher) return;
@@ -255,7 +271,7 @@ export function RequestReservationDialog({
               )}
             </div>
           )}
-          {clientId && (
+          {clientId && onlinePaymentEnabled && (
             <div className="rounded-md border border-primary/40 bg-primary/5 p-3 text-xs space-y-2">
               <div>
                 <strong>Pague agora com Pix ou cartão</strong> e a reserva é confirmada
@@ -278,8 +294,8 @@ export function RequestReservationDialog({
             </div>
           )}
           <p>
-            Ou envie uma mensagem para o WhatsApp oficial do Stadium Rackets — a recepção
-            confirma manualmente.
+            Ou envie uma mensagem para o WhatsApp oficial do Stadium Rackets — a recepção confirma
+            manualmente.
           </p>
           <div className="rounded-md bg-amber-50 dark:bg-amber-950/30 border border-amber-500/40 p-3 text-xs text-amber-900 dark:text-amber-200">
             <strong>Atenção:</strong> o envio da mensagem não garante a reserva. Este horário fica

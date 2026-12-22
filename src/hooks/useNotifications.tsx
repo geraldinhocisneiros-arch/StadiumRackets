@@ -135,6 +135,11 @@ export function useNotifications(userId: string | null | undefined) {
           // Row targeted to a specific staff user via user_id.
           return !!userId && n.user_id === userId;
         }
+        if (n.kind === "escolinha_fees_generated") {
+          // Mensalidades geradas pelo pg_cron no dia 1: uma linha por
+          // admin/diretoria/recepcionista, direcionada via user_id.
+          return !!userId && n.user_id === userId;
+        }
         if (n.kind === "cleaning_low_stock") {
           // Uma linha por usuário diretoria/limpeza, direcionada via
           // user_id — mesmo padrão de court_waitlist_joined.
@@ -144,6 +149,13 @@ export function useNotifications(userId: string | null | undefined) {
           // Conceito de limite de débito aposentado (a aba virou só a lista de
           // Exceções): esses avisos não aparecem mais no sino nem como pop-up.
           return false;
+        }
+        if (n.kind === "task_assigned" || n.kind === "task_comment_mention") {
+          // "Nova tarefa adicionada" / "Nova mensagem na Gestão" (alguém marcou
+          // você num comentário): uma linha por pessoa, direcionada
+          // via user_id. A equipe enxerga todas as linhas da tabela, então sem
+          // este caso cada pessoa veria o aviso dos outros.
+          return !!userId && n.user_id === userId;
         }
         if (n.kind === "professor_late_cancel") {
           // Uma linha por recepcionista, direcionada via user_id. Tem
@@ -257,7 +269,8 @@ export function useNotifications(userId: string | null | undefined) {
             // quando várias instâncias do hook estão montadas.
             const alreadyShown = globalShownToastIds.has(n.id);
             if (belongs && !alreadyShown) {
-              if (n.kind === "court_waitlist_joined" || n.kind === "court_waitlist_left") {              } else if (n.kind === "court_waitlist_joined" || n.kind === "court_waitlist_left") {
+              if (n.kind === "court_waitlist_joined" || n.kind === "court_waitlist_left") {
+              } else if (n.kind === "court_waitlist_joined" || n.kind === "court_waitlist_left") {
                 globalShownToastIds.add(n.id);
                 const meta = (n.metadata ?? {}) as {
                   waitlist_date?: string;

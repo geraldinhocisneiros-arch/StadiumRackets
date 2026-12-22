@@ -102,7 +102,10 @@ export function ClientAttendanceCard({ clientId }: Props) {
         supabase
           .from("client_schedules")
           .select("id, weekday, start_time, end_time, created_at, valid_from, valid_until")
-          .eq("client_id", clientId),
+          .eq("client_id", clientId)
+          // Matrícula em turma não é horário fixo: a presença dela vem da
+          // chamada (card "Turmas: frequência e reposições").
+          .is("class_id", null),
       ]);
       const scheds = (sRes.data ?? []) as Schedule[];
       let excs: Exception[] = [];

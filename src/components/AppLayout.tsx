@@ -2,6 +2,7 @@ import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import {
   LayoutDashboard,
   Users,
+  Baby,
   Tags,
   Receipt,
   BarChart3,
@@ -12,6 +13,7 @@ import {
   Wallet,
   LandPlot,
   AlertOctagon,
+  PhoneCall,
   ShieldCheck,
   CheckSquare,
   Lightbulb,
@@ -19,6 +21,7 @@ import {
   Sparkles,
   DollarSign,
   Package,
+  Store,
   FileText,
   GraduationCap,
   ArrowUp,
@@ -33,17 +36,21 @@ import {
   ChevronDown,
   Settings,
   Repeat,
+  MessageCircle,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useAuth } from "@/hooks/useAuth";
+import { useOpenTaskCount } from "@/hooks/useOpenTaskCount";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { NotificationsBell } from "@/components/NotificationsBell";
 import { NotificationAckModal } from "@/components/NotificationAckModal";
-import { CourtTidyReminderDialog } from "@/components/CourtTidyReminderDialog";
 import { OpenDebtReminderDialog } from "@/components/OpenDebtReminderDialog";
+import { TaskDailyReminderDialog } from "@/components/TaskDailyReminderDialog";
+import { ClassRollReminderDialog } from "@/components/ClassRollReminderDialog";
+import { CobrancaFollowupReminderDialog } from "@/components/CobrancaFollowupReminderDialog";
 import { NotificationsProvider } from "@/hooks/useNotifications";
 
 interface NavItem {
@@ -51,7 +58,7 @@ interface NavItem {
   label: string;
   icon: typeof LayoutDashboard;
   adminOnly?: boolean;
-  rolesAllowed?: Array<"admin" | "recepcionista" | "diretoria" | "limpeza">;
+  rolesAllowed?: Array<"admin" | "recepcionista" | "diretoria" | "limpeza" | "professor">;
   pageKey?: string;
   /** Item com informação de inadimplência — some para quem não pode ver. */
   debtInfo?: boolean;
@@ -61,10 +68,23 @@ const NAV: NavItem[] = [
   { to: "/", label: "Painel", icon: LayoutDashboard, rolesAllowed: ["diretoria"] },
   { to: "/caixa", label: "Caixa", icon: Receipt, pageKey: "caixa" },
   { to: "/mapa", label: "Mapa de quadras", icon: MapIcon, pageKey: "mapa" },
+  { to: "/meus-alunos", label: "Meus alunos", icon: GraduationCap, rolesAllowed: ["professor"] },
   {
     to: "/vagas-fixas",
     label: "Vagas para fixo",
     icon: Repeat,
+    rolesAllowed: ["admin", "diretoria", "recepcionista"],
+  },
+  {
+    to: "/turmas",
+    label: "Turmas pickleball",
+    icon: Users,
+    rolesAllowed: ["admin", "diretoria", "recepcionista"],
+  },
+  {
+    to: "/escolinha-kids",
+    label: "Escolinha Kids",
+    icon: Baby,
     rolesAllowed: ["admin", "diretoria", "recepcionista"],
   },
   { to: "/financas", label: "Finanças", icon: Wallet, pageKey: "financas" },
@@ -75,16 +95,36 @@ const NAV: NavItem[] = [
     rolesAllowed: ["admin", "diretoria"],
   },
   {
+    to: "/divergencias",
+    label: "Divergências",
+    icon: AlertCircle,
+    rolesAllowed: ["admin", "diretoria"],
+  },
+  {
     to: "/tarefas",
     label: "Gestão",
     icon: CheckSquare,
-    rolesAllowed: ["admin", "diretoria"],
+    rolesAllowed: ["admin", "diretoria", "recepcionista", "professor"],
   },
   {
     to: "/inadimplentes",
     label: "Inadimplentes",
     icon: AlertOctagon,
     rolesAllowed: ["diretoria", "recepcionista"],
+    debtInfo: true,
+  },
+  {
+    to: "/cobrancas",
+    label: "Acompanhamento de cobrança",
+    icon: PhoneCall,
+    rolesAllowed: ["diretoria", "recepcionista"],
+    debtInfo: true,
+  },
+  {
+    to: "/escolinhas",
+    label: "Escolinhas",
+    icon: GraduationCap,
+    rolesAllowed: ["admin", "diretoria", "recepcionista"],
     debtInfo: true,
   },
   {
@@ -106,6 +146,12 @@ const NAV: NavItem[] = [
     icon: ShieldCheck,
     rolesAllowed: ["admin", "diretoria", "recepcionista"],
   },
+  {
+    to: "/whatsapp",
+    label: "Envio WhatsApp",
+    icon: MessageCircle,
+    rolesAllowed: ["admin", "diretoria", "recepcionista"],
+  },
   { to: "/clientes", label: "Clientes", icon: Users, pageKey: "clientes" },
   { to: "/fat-quadra", label: "Fat. quadra", icon: LandPlot, rolesAllowed: ["diretoria"] },
   { to: "/categorias", label: "Categorias", icon: Tags, pageKey: "categorias" },
@@ -118,7 +164,7 @@ const NAV: NavItem[] = [
   { to: "/relatorios", label: "Relatórios", icon: BarChart3, rolesAllowed: ["diretoria"] },
   { to: "/inteligencia", label: "Inteligência", icon: Lightbulb, rolesAllowed: ["diretoria"] },
   { to: "/usuarios", label: "Usuários", icon: UserCog, pageKey: "usuarios" },
-  { to: "/estoque", label: "Estoque", icon: Package, pageKey: "estoque" },
+  { to: "/estoque", label: "Lojinha", icon: Store, pageKey: "estoque" },
   { to: "/limpeza", label: "Limpeza", icon: Sparkles, rolesAllowed: ["diretoria", "limpeza"] },
   {
     to: "/professores",
@@ -131,6 +177,12 @@ const NAV: NavItem[] = [
     label: "Relatório professor",
     icon: GraduationCap,
     rolesAllowed: ["diretoria", "recepcionista"],
+  },
+  {
+    to: "/comissao-johny",
+    label: "Comissão Johny",
+    icon: GraduationCap,
+    rolesAllowed: ["admin", "diretoria"],
   },
   {
     to: "/professores/vinculos",
@@ -188,6 +240,7 @@ const NAV_GROUPS: Array<{
     children: [
       "/professores",
       "/professores/relatorio",
+      "/comissao-johny",
       "/professores/vinculos",
       "/vinculos-professor",
       "/trocas-cliente",
@@ -200,7 +253,10 @@ const NAV_GROUPS: Array<{
     icon: DollarSign,
     children: [
       "/inadimplentes",
+      "/cobrancas",
+      "/escolinhas",
       "/fechamentos",
+      "/divergencias",
       "/financas",
     ],
   },
@@ -343,7 +399,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
     () =>
       NAV.filter((n) => {
         if (isLimpezaOnly) return n.to === "/limpeza";
-        if (isProfessor) return n.to === "/mapa";
+        if (isProfessor) return n.to === "/mapa" || n.to === "/meus-alunos";
         if (n.debtInfo && !canSeeDebt) return false;
         if (n.adminOnly) return isAdmin;
         if (n.rolesAllowed) return n.rolesAllowed.some((r) => roles.includes(r));
@@ -489,6 +545,22 @@ export function AppLayout({ children }: { children: ReactNode }) {
 
   const [groupOpen, setGroupOpen] = useState<Record<string, boolean>>({});
 
+  // Avisos que NÃO abrem o pop-up de ciência. O aviso diário de tarefas usa a
+  // mesma lista para saber se há um pop-up de ciência na fila e esperar a vez.
+  const ackExcludeKinds = [
+    "booking_created",
+    "fixed_schedule_created",
+    "booking_confirm_4h",
+    // No Caixa o aviso de cancelamento tardio cobriria o formulário
+    // de lançamento que ele mesmo abriu; volta nas outras telas.
+    ...(location.pathname === "/caixa" ? ["professor_late_cancel"] : []),
+  ];
+
+  // Tarefas em aberto da pessoa: vira um círculo vermelho ao lado de "Gestão"
+  // (e no botão do menu no celular) até ela concluir.
+  const openTasks = useOpenTaskCount(user?.id, location.pathname);
+  const openTasksLabel = openTasks > 99 ? "99+" : String(openTasks);
+
   const renderNavLink = (
     item: NavItem,
     onNavigate?: () => void,
@@ -512,6 +584,15 @@ export function AppLayout({ children }: { children: ReactNode }) {
       >
         {!nested && <Icon className="h-4 w-4" />}
         {labelOverride ?? item.label}
+        {item.to === "/tarefas" && openTasks > 0 && (
+          <span
+            role="status"
+            aria-label={`${openTasks} tarefa${openTasks > 1 ? "s" : ""} em aberto`}
+            className="ml-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1.5 text-xs font-bold leading-none text-white"
+          >
+            {openTasksLabel}
+          </span>
+        )}
       </Link>
     );
   };
@@ -754,9 +835,19 @@ export function AppLayout({ children }: { children: ReactNode }) {
               variant="ghost"
               size="icon"
               onClick={() => setOpen((o) => !o)}
-              className="text-sidebar-foreground"
+              className="relative text-sidebar-foreground"
+              aria-label={
+                openTasks > 0
+                  ? `Menu — ${openTasks} tarefa${openTasks > 1 ? "s" : ""} em aberto`
+                  : "Menu"
+              }
             >
               <Menu className="h-5 w-5" />
+              {openTasks > 0 && (
+                <span className="absolute -right-0.5 -top-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold leading-none text-white">
+                  {openTasksLabel}
+                </span>
+              )}
             </Button>
           </div>
         </div>
@@ -810,18 +901,15 @@ export function AppLayout({ children }: { children: ReactNode }) {
           )}
           {children}
         </main>
-        <NotificationAckModal
-          excludeKinds={[
-            "booking_created",
-            "fixed_schedule_created",
-            "booking_confirm_4h",
-            // No Caixa o aviso de cancelamento tardio cobriria o formulário
-            // de lançamento que ele mesmo abriu; volta nas outras telas.
-            ...(location.pathname === "/caixa" ? ["professor_late_cancel"] : []),
-          ]}
-        />
-        <CourtTidyReminderDialog enabled={isFrontDeskStaff} />
+        <NotificationAckModal excludeKinds={ackExcludeKinds} />
         <OpenDebtReminderDialog enabled={isFrontDeskStaff && canSeeDebt} />
+        <ClassRollReminderDialog enabled={isFrontDeskStaff} />
+        <TaskDailyReminderDialog
+          enabled={!!user}
+          currentPath={location.pathname}
+          ackExcludeKinds={ackExcludeKinds}
+        />
+        <CobrancaFollowupReminderDialog enabled={isFrontDeskStaff && canSeeDebt} />
       </div>
     </NotificationsProvider>
   );
