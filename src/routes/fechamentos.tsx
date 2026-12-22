@@ -56,6 +56,10 @@ interface Row {
   reviewed_at: string | null;
   review_counted: Record<string, number> | null;
   review_notes: string | null;
+  // Recalculados pelo banco no momento do fechamento (gatilho
+  // cash_closings_server_totals); não dependem do que o navegador enviou.
+  server_totals_system: Record<string, number> | null;
+  server_differences: Record<string, number> | null;
   closed_by_name: string | null;
   reviewed_by_name: string | null;
 }
@@ -70,6 +74,13 @@ const REVIEW_BADGE: Record<ReviewStatus, { label: string; className: string }> =
 };
 
 const MIN_REVIEW_NOTE = 10;
+
+// Valor do sistema confiável: o recalculado pelo servidor, quando existe
+// (fechamentos antigos só têm o que o navegador enviou).
+const systemTotalsOf = (r: Pick<Row, "server_totals_system" | "totals_system">) =>
+  r.server_totals_system ?? r.totals_system ?? {};
+const differencesOf = (r: Pick<Row, "server_differences" | "differences">) =>
+  r.server_differences ?? r.differences ?? {};
 
 function FechamentosPage() {
   const { isAdmin, isDiretoria } = useAuth();
@@ -210,7 +221,7 @@ function FechamentosPage() {
   // Formas do fechamento, na ordem do Caixa; extras (formas antigas) depois.
   const reviewMethods = (row: Row) => {
     const keys = new Set([
-      ...Object.keys(row.totals_system ?? {}),
+      ...Object.keys(systemTotalsOf(row)),
       ...Object.keys(row.totals_counted ?? {}),
     ]);
     return [
@@ -232,7 +243,7 @@ function FechamentosPage() {
 
   const reviewCalc = (() => {
     if (!reviewing) return null;
-    const sys = reviewing.totals_system ?? {};
+    const sys = systemTotalsOf(reviewing);
     const rcp = reviewing.totals_counted ?? {};
     const lines = reviewMethods(reviewing).map((m) => {
       const raw = (reviewCounted[m] ?? "").trim();
@@ -374,7 +385,7 @@ function FechamentosPage() {
                 <TableBody>
                   {shownRows.map((r) => {
                     const total = sumCounted(r.totals_counted);
-                    const diff = sumDifferences(r.differences);
+                    const diff = sumDifferences(differencesOf(r));
                     const [y, m, d] = r.closing_date.split("-").map(Number);
                     const dateLabel = new Date(y, (m ?? 1) - 1, d ?? 1).toLocaleDateString("pt-BR");
                     const timeLabel = new Date(r.closed_at).toLocaleTimeString("pt-BR", {
