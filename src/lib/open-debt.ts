@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { fmtBRL } from "@/lib/format";
+import { normalizeCategoryName } from "@/lib/category";
 import { courtShort } from "@/lib/court-map";
 
 /**
@@ -207,7 +208,7 @@ export async function insertOpenDebtSettlement(params: {
   const amount = Math.round(params.amount * 100) / 100;
   if (amount <= 0) return { error: null };
   const { data: cats } = await supabase.from("client_categories").select("id, name");
-  const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+  const norm = (s: string) => normalizeCategoryName(s);
   const byName = (n: string) => (cats ?? []).find((c) => norm(c.name) === n)?.id ?? null;
   const categoryId = byName("pendencia avulsa") ?? byName("mensalista");
   if (!categoryId) {

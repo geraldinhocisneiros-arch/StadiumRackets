@@ -506,14 +506,7 @@ function MapaPage() {
     // Categoria "Mensalista" no caixa (para inserir o pagamento).
     if (catsRes) {
       const catsList = (catsRes.data ?? []) as { id: string; name: string }[];
-      const found = catsList.find(
-        (c) =>
-          c.name
-            .normalize("NFD")
-            .replace(/[\u0300-\u036f]/g, "")
-            .toLowerCase()
-            .trim() === "mensalista",
-      );
+      const found = catsList.find((c) => normalizeCategoryName(c.name) === "mensalista");
       setMensalistaCategoryId(found?.id ?? null);
       setAvulsoCategoryId(catsList.find((c) => isAvulsoCategoryName(c.name))?.id ?? null);
     }

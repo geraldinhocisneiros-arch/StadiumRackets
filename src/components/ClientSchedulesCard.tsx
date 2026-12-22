@@ -22,6 +22,7 @@ import { VacationCancelDialog } from "./VacationCancelDialog";
 import { offerBookingReservedNotification } from "@/lib/whatsapp";
 import { timeToHours, courtShort } from "@/lib/court-map";
 import { dateISOInRecife } from "@/lib/format";
+import { normalizeCategoryName } from "@/lib/category";
 
 interface Teacher {
   id: string;
@@ -53,12 +54,7 @@ const fmtBR = (iso: string | null | undefined) => {
 
 const MENSALISTA_CATEGORY_NAMES = new Set(["mensalista", "tenis de mesa (mensalista)"]);
 
-const norm = (s: string | null | undefined) =>
-  (s ?? "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .trim();
+const norm = (s: string | null | undefined) => normalizeCategoryName(s);
 
 const timeShort = (t: string) => t.slice(0, 5);
 

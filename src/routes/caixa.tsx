@@ -35,7 +35,7 @@ import { format, startOfMonth, endOfMonth, addDays } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { cn } from "@/lib/utils";
 import { logAction } from "@/lib/audit";
-import { accountEntryIgnoredMessage, allowsAccountEntry, isAccountEntryCategory, isSaldoAnterior, isStockCategory, isAvulsoCategoryName } from "@/lib/category";
+import { normalizeCategoryName, accountEntryIgnoredMessage, allowsAccountEntry, isAccountEntryCategory, isSaldoAnterior, isStockCategory, isAvulsoCategoryName } from "@/lib/category";
 import { Check, ChevronsUpDown } from "lucide-react";
 import { ClientDialog } from "@/routes/clientes";
 import { useUrlState } from "@/hooks/useUrlState";
@@ -121,9 +121,6 @@ const methodLabel = (m?: string | null) =>
 import { COURTS, courtLabel, courtShort, isRankingCategoryName } from "@/lib/court-map";
 const NEW_CLIENT_VALUE = "__new__";
 const NONE_VALUE = "__none__";
-
-const normalizeCategoryName = (name?: string | null) =>
-  (name ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 
 interface FormState {
   clientId: string;
@@ -2630,7 +2627,7 @@ function CaixaPage() {
 
                       {(() => {
                         const catId = p.category_id ?? p.clients?.category_id ?? null;
-                        const catName = normalizeText(
+                        const catName = normalizeCategoryName(
                           catId ? categories.find((c) => c.id === catId)?.name ?? "" : ""
                         );
                         const isDebitMensalista =
