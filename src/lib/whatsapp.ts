@@ -17,7 +17,7 @@ export function normalizePhoneForWhatsApp(phone: string | null | undefined): str
 }
 
 /** Celular/tablet: lá o wa.me abre o app do WhatsApp, que trata emoji direito. */
-function isMobileDevice(): boolean {
+export function isMobileDevice(): boolean {
   if (typeof navigator === "undefined") return false;
   return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
 }
