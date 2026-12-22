@@ -59,6 +59,7 @@ interface ClosingRow {
   server_totals_system: Record<string, number> | null;
   server_differences: Record<string, number> | null;
   notes: string | null;
+  divergence_justification: string | null;
 }
 
 interface Row extends ClosingRow {
@@ -128,7 +129,7 @@ function DivergenciasPage() {
         const { data, error } = await supabase
           .from("cash_closings")
           .select(
-            "id, closing_date, closed_at, closed_by, cash_user_id, totals_system, totals_counted, differences, server_totals_system, server_differences, notes",
+            "id, closing_date, closed_at, closed_by, cash_user_id, totals_system, totals_counted, differences, server_totals_system, server_differences, notes, divergence_justification",
           )
           .gte("closing_date", from)
           .lte("closing_date", to)
@@ -281,7 +282,8 @@ function DivergenciasPage() {
           <h1 className="text-2xl font-semibold">Divergências de caixa</h1>
           <p className="text-sm text-muted-foreground">
             Diferença entre o que o sistema esperava e o que a recepção contou, por forma de
-            pagamento. A recepção não vê esse valor ao fechar o caixa.
+            pagamento. A recepção só vê a diferença depois de fechar,
+            quando precisa justificar.
           </p>
         </div>
         <Button asChild variant="outline">
@@ -470,7 +472,17 @@ function DivergenciasPage() {
                           </span>
                         )}
                       </TableCell>
-                      <TableCell>{r.responsibleName}</TableCell>
+                      <TableCell>
+                        {r.responsibleName}
+                        {r.hasDivergence && r.closing_date >= "2026-12-22" && (
+                          <div
+                            className={`max-w-56 truncate text-xs ${r.divergence_justification ? "text-muted-foreground" : "text-red-600"}`}
+                            title={r.divergence_justification ?? undefined}
+                          >
+                            {r.divergence_justification ?? "Sem justificativa"}
+                          </div>
+                        )}
+                      </TableCell>
                       {methodCols.map((m) => (
                         <TableCell key={m} className="text-right whitespace-nowrap">
                           <DiffCell value={r.diffs[m] ?? 0} />
@@ -575,6 +587,14 @@ function DivergenciasPage() {
                     pagamento lançado enquanto o fechamento estava aberto — ou adulteração: vale
                     conferir.
                   </div>
+                </div>
+              )}
+              {viewing.hasDivergence && viewing.closing_date >= "2026-12-22" && (
+                <div className="rounded-md border p-3 text-sm">
+                  <div className="text-xs text-muted-foreground mb-1">Justificativa da recepção</div>
+                  {viewing.divergence_justification ?? (
+                    <span className="font-medium text-red-600">Ainda não justificou</span>
+                  )}
                 </div>
               )}
               {viewing.notes && (

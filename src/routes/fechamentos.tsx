@@ -60,6 +60,7 @@ interface Row {
   // cash_closings_server_totals); não dependem do que o navegador enviou.
   server_totals_system: Record<string, number> | null;
   server_differences: Record<string, number> | null;
+  divergence_justification?: string | null;
   closed_by_name: string | null;
   reviewed_by_name: string | null;
 }
@@ -596,9 +597,17 @@ function FechamentosPage() {
 
               {reviewRevealed && (
                 <>
+                  {reviewing.divergence_justification && (
+                    <div className="rounded-md border bg-muted/40 p-3">
+                      <div className="font-medium mb-1">Justificativa da divergência (recepção)</div>
+                      <div className="whitespace-pre-wrap text-muted-foreground">
+                        {reviewing.divergence_justification}
+                      </div>
+                    </div>
+                  )}
                   {reviewing.notes && (
                     <div className="rounded-md border bg-muted/40 p-3">
-                      <div className="font-medium mb-1">Observação / justificativa da recepção</div>
+                      <div className="font-medium mb-1">Observação da recepção</div>
                       <div className="whitespace-pre-wrap text-muted-foreground">{reviewing.notes}</div>
                     </div>
                   )}
