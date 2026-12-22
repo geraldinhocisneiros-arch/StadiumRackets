@@ -36,6 +36,7 @@ import { logAction } from "@/lib/audit";
 import { isSaldoAnterior, isEstorno } from "@/lib/category";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/hooks/useAuth";
+import { CashDivergenceDialog } from "@/components/CashDivergenceDialog";
 import {
   PAYMENT_METHOD_LABELS as METHOD_LABELS,
   CLOSING_METHODS,
@@ -87,13 +88,15 @@ export function CashClosingDialog({
   // Conferência às cegas: a recepcionista conta o dinheiro sem ver o que o
   // sistema espera — mesmo que também tenha o papel de admin/diretoria (há
   // recepcionistas com os dois). A divergência é calculada e gravada
-  // normalmente, mas só aparece para admin/diretoria (/divergencias).
+  // normalmente; só depois de gravada é que aparece para quem fechou, que
+  // justifica (CashDivergenceDialog), e para a gerência em /divergencias.
   const { isAdmin, isDiretoria, isRecepcionista } = useAuth();
   const blind = isRecepcionista || (!isAdmin && !isDiretoria);
 
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [closedCount, setClosedCount] = useState(0);
 
   const [pending, setPending] = useState<PendingRow[]>([]);
   const [received, setReceived] = useState<PaymentLite[]>([]);
@@ -423,6 +426,7 @@ export function CashClosingDialog({
       toast.success("Caixa fechado com sucesso!");
       handlePrint();
       onOpenChange(false);
+      setClosedCount((n) => n + 1);
       onClosed?.();
     } catch (e) {
       const msg =
@@ -541,6 +545,8 @@ export function CashClosingDialog({
   };
 
   return (
+    <>
+    <CashDivergenceDialog refreshKey={closedCount} />
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-3xl">
         <DialogHeader>
@@ -916,5 +922,6 @@ export function CashClosingDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+    </>
   );
 }
