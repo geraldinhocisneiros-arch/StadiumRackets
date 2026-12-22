@@ -1,6 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { fmtBRL, fmtDate } from "@/lib/format";
+import { normalizeCategoryName } from "@/lib/category";
 import { longMonthRef, mensalidadeDueReminderText } from "@/lib/mensalidade";
 import { buildOpenDebtReminder } from "@/lib/open-debt";
 import { courtLongLabel, courtShort } from "@/lib/court-map";
@@ -166,11 +167,7 @@ interface NotifyParams {
 }
 
 function normCat(name: string | null | undefined): string {
-  return (name ?? "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .trim();
+  return normalizeCategoryName(name);
 }
 
 /**

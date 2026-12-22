@@ -3,12 +3,28 @@
 // de outro sistema, nunca representa receita real; "Terno de bola" e "Grip"
 // — vendas de produtos cujo valor não entra na conta da empresa).
 
-export const normalizeCategoryName = (s: string | null | undefined): string =>
-  (s ?? "")
+// O sistema reconhece categorias especiais pelo NOME (Mensalista, Aluguel
+// quadra...). Quando a recepção renomeia uma delas para algo mais claro, o nome
+// novo precisa continuar valendo como a categoria de antes — senão a conta
+// corrente, o preço e o débito do aluguel de quadra deixam de funcionar. Este
+// mapa liga o nome novo ao nome antigo. Precisa bater com as funções do banco
+// (payment_to_account_entry, is_avulso_category_norm, debt_limit_*).
+const CATEGORY_ALIASES: Record<string, string> = {
+  "conta corrente": "mensalista",
+  "aluguel quadra avulsa": "aluguel quadra",
+};
+
+const stripAccents = (s: string): string =>
+  s
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .trim();
+
+export const normalizeCategoryName = (s: string | null | undefined): string => {
+  const n = stripAccents(s ?? "");
+  return CATEGORY_ALIASES[n] ?? n;
+};
 
 // Categoria de venda de produto da Lojinha (dá baixa no estoque). Produtos
 // novos ficam ligados pela coluna stock_item_id; Terno de bola e Grip
@@ -27,7 +43,12 @@ export const isStockCategory = (
 // preço mostrado no mapa, do valor automático no caixa e do preço online.
 export const isAvulsoCategoryName = (name: string | null | undefined): boolean => {
   const n = normalizeCategoryName(name);
-  return n === "avulso" || n === "aluguel quadra" || n === "aluguel de quadra";
+  return (
+    n === "avulso" ||
+    n === "aluguel quadra" ||
+    n === "aluguel de quadra" ||
+    n === "aluguel quadra avulsa"
+  );
 };
 
 export const isSaldoAnterior = (name: string | null | undefined): boolean =>
@@ -130,5 +151,5 @@ export const escolinhaAsMensalistaError = (
   if (normalizeCategoryName(selectedCategoryName) !== "mensalista") return null;
   const clientCat = normalizeCategoryName(clientCategoryName);
   if (clientCat !== "escolinha tenis" && clientCat !== "escolinha pickleball") return null;
-  return `Este cliente é aluno da ${clientCategoryName}. A mensalidade dele deve ser lançada na categoria "${clientCategoryName}", não em "Mensalista" (que é locação fixa de quadra).`;
+  return `Este cliente é aluno da ${clientCategoryName}. A mensalidade dele deve ser lançada na categoria "${clientCategoryName}", não em "${selectedCategoryName}" (que é locação fixa de quadra).`;
 };

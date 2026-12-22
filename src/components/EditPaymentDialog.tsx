@@ -32,7 +32,7 @@ import {
 } from "@/components/ui/command";
 import { toast } from "sonner";
 import { CreditConfirmDialog, type CreditConfirmRequest } from "@/components/CreditConfirmDialog";
-import { isStockCategory, isAvulsoCategoryName, escolinhaAsMensalistaError } from "@/lib/category";
+import { isStockCategory, isAvulsoCategoryName, escolinhaAsMensalistaError, normalizeCategoryName } from "@/lib/category";
 import { Loader2, Check, ChevronsUpDown, X, UserPlus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { logAction } from "@/lib/audit";
@@ -213,11 +213,7 @@ export function EditPaymentDialog({ paymentId, open, onOpenChange, onSaved }: Ed
 
   const requiresAccountDirection = (categoryId: string) => {
     const cat = categories.find((c) => c.id === categoryId);
-    const norm = (cat?.name ?? "")
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .toLowerCase()
-      .trim();
+    const norm = normalizeCategoryName(cat?.name ?? "");
     return norm === "mensalista" || norm === "debito avulso" || norm === "saldo anterior" || norm === "pendencia avulsa" || norm === "estorno" || norm === "credito gympass";
   };
 
@@ -233,11 +229,7 @@ export function EditPaymentDialog({ paymentId, open, onOpenChange, onSaved }: Ed
       return;
     }
     const catSel = categories.find((c) => c.id === form.categoryId);
-    const catSelNorm = (catSel?.name ?? "")
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .toLowerCase()
-      .trim();
+    const catSelNorm = normalizeCategoryName(catSel?.name ?? "");
     if (form.accountDirection && catSelNorm !== "estorno" && !allowsAccountEntry(catSel, form.accountDirection, form.isPendingPayment)) {
       setForm((f) => ({ ...f, accountDirection: "" }));
       toast.error(accountEntryIgnoredMessage(catSel?.name) + " Confira e salve de novo.", { duration: 12000 });
@@ -355,11 +347,7 @@ export function EditPaymentDialog({ paymentId, open, onOpenChange, onSaved }: Ed
   };
 
   const cat = categories.find((c) => c.id === form.categoryId);
-  const catNorm = (cat?.name ?? "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .trim();
+  const catNorm = normalizeCategoryName(cat?.name ?? "");
   const isEstorno = catNorm === "estorno";
   const isStockCat = isStockCategory(cat);
   const isAutoCC = catNorm === "credito gympass";
@@ -516,11 +504,7 @@ export function EditPaymentDialog({ paymentId, open, onOpenChange, onSaved }: Ed
                   onValueChange={(v) => {
                     const newCatId = v;
                     const c = categories.find((x) => x.id === newCatId);
-                    const norm = (c?.name ?? "")
-                      .normalize("NFD")
-                      .replace(/[\u0300-\u036f]/g, "")
-                      .toLowerCase()
-                      .trim();
+                    const norm = normalizeCategoryName(c?.name ?? "");
                     if (norm === "credito gympass" || norm === "estorno") {
                       update({
                         categoryId: newCatId,
