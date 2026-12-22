@@ -61,6 +61,7 @@ import { buildWhatsAppUrl, logWhatsAppSent, openWhatsApp } from "@/lib/whatsapp"
 import { ClientPortalAccess } from "@/components/ClientPortalAccess";
 import { ClientSchedulesCard } from "@/components/ClientSchedulesCard";
 import { ClientAttendanceCard } from "@/components/ClientAttendanceCard";
+import { ClientClassHistoryCard } from "@/components/ClientClassHistoryCard";
 import { ClientRentalHistoryCard } from "@/components/ClientRentalHistoryCard";
 import { ClientAvatar } from "@/components/ClientAvatar";
 import { MonthEndProjectionButton } from "@/components/MonthEndProjectionButton";
@@ -83,7 +84,6 @@ interface ClientInfo {
   active: boolean;
   financial_responsible: string | null;
   category_id: string | null;
-  is_gympass: boolean;
   notes: string | null;
   default_discount_percent: number | null;
   teacher_id: string | null;
@@ -158,7 +158,7 @@ function ClientDetailPage() {
       (supabase as any)
         .from("clients")
         .select(
-          "id, full_name, phone, email, due_day, active, financial_responsible, category_id, is_gympass, notes, default_discount_percent, teacher_id, profile_photo_path, profile_photo_updated_at, birth_day, birth_month, tennis_class, custom_amount",
+          "id, full_name, phone, email, due_day, active, financial_responsible, category_id, notes, default_discount_percent, teacher_id, profile_photo_path, profile_photo_updated_at, birth_day, birth_month, tennis_class, custom_amount",
         )
         .eq("id", clientId)
         .maybeSingle(),
@@ -631,21 +631,66 @@ function ClientDetailPage() {
     return doc;
   };
 
-  const sendWhatsApp = (range?: { from?: string; to?: string }) => {
+  const sendWhatsApp = async (range?: { from?: string; to?: string }) => {
     if (!client?.phone) {
       toast.error("Cliente sem telefone cadastrado.");
       return;
     }
-    // generate PDF for download too
-    generatePDF(true, range);
+    // O link wa.me só aceita texto — não há como anexar arquivo por ele.
+    // Por isso o PDF é salvo no Storage e a mensagem leva um link
+    // assinado (válido por 30 dias) para o cliente abrir o extrato.
+    const doc = generatePDF(false, range);
+    const fileName = `extrato-${client.full_name.replace(/\s+/g, "_")}.pdf`;
     const phoneDigits = client.phone.replace(/\D/g, "");
     const number = phoneDigits.startsWith("55") ? phoneDigits : `55${phoneDigits}`;
     const balLabel =
-      balance < 0 ? "está devendo" : balance > 0 ? "tem saldo a favor de" : "está com saldo zerado";
-    const msg = `Olá ${client.full_name}, segue o extrato da sua conta corrente. Atualmente você ${balLabel} ${fmtBRL(Math.abs(balance))}.`;
-    openWhatsApp(buildWhatsAppUrl(number, msg));
+      balance < 0
+        ? `está com um saldo em aberto de ${fmtBRL(Math.abs(balance))}`
+        : balance > 0
+          ? `tem ${fmtBRL(balance)} de crédito disponível`
+          : "está com o saldo zerado";
+
+    // Abre a aba já no clique (antes do await) para o navegador não bloquear o pop-up.
+    const waWindow = window.open("about:blank", "stadium_whatsapp_web");
+
+    let link: string | null = null;
+    const toastId = toast.loading("Gerando link do extrato...");
+    try {
+      const path = `${client.id}/extrato-${Date.now()}.pdf`;
+      const { error: upErr } = await supabase.storage
+        .from("client-statements")
+        .upload(path, doc.output("blob"), { contentType: "application/pdf", upsert: false });
+      if (upErr) throw upErr;
+      const { data: signed, error: signErr } = await supabase.storage
+        .from("client-statements")
+        .createSignedUrl(path, 60 * 60 * 24 * 30, { download: fileName });
+      if (signErr || !signed?.signedUrl) throw signErr ?? new Error("Link não gerado");
+      link = signed.signedUrl;
+    } catch (err) {
+      console.error("[extrato] falha ao gerar link", err);
+    } finally {
+      toast.dismiss(toastId);
+    }
+
+    const extratoLine = link
+      ? `Segue o extrato da sua conta aqui no clube:\n${link}\n(link válido por 30 dias)`
+      : "Segue o extrato da sua conta aqui no clube.";
+    const msg = `Olá, ${client.full_name.split(" ")[0]}! Tudo bem? Aqui é da Stadium Rackets. 🎾\n\n${extratoLine}\n\nHoje sua conta ${balLabel}.\n\nQualquer dúvida, é só chamar!`;
+    const url = buildWhatsAppUrl(number, msg);
+    if (waWindow) {
+      waWindow.location.href = url;
+      waWindow.focus();
+    } else {
+      openWhatsApp(url);
+    }
     void logWhatsAppSent(client.id, "extrato");
-    toast.info("PDF baixado. Anexe-o à conversa do WhatsApp aberta.");
+
+    if (link) {
+      toast.success("WhatsApp aberto com o link do extrato na mensagem.");
+    } else {
+      doc.save(fileName);
+      toast.error("Não foi possível gerar o link. O PDF foi baixado — anexe-o na conversa.");
+    }
   };
 
   const openPdfRange = (mode: "download" | "whatsapp") => {
@@ -667,7 +712,7 @@ function ClientDetailPage() {
     const range = { from: pdfFrom || undefined, to: pdfTo || undefined };
     setPdfRangeOpen(false);
     if (pdfMode === "download") generatePDF(true, range);
-    else sendWhatsApp(range);
+    else void sendWhatsApp(range);
   };
 
   if (loading) return <div className="py-12 text-center text-muted-foreground">Carregando...</div>;
@@ -783,15 +828,7 @@ function ClientDetailPage() {
             <div className="text-xs text-muted-foreground">Status</div>
             <div className="font-medium">{client.active ? "Ativo" : "Inativo"}</div>
           </div>
-          <div>
-            <div className="text-xs text-muted-foreground">Gympass</div>
-            <div className="font-medium">
-              {client.is_gympass ? (
-                <Badge className="bg-purple-600 hover:bg-purple-600 text-white">Sim</Badge>
-              ) : (
-                "Não"
-              )}
-            </div>
+          <div className="contents">
             {debtLimitExcepted && (
               <div>
                 <div className="text-xs text-muted-foreground">Exceção</div>
@@ -848,6 +885,8 @@ function ClientDetailPage() {
         categoryId={client.category_id}
         canManage={canManage}
       />
+
+      <ClientClassHistoryCard clientId={client.id} hideWhenEmpty />
 
       <ClientAttendanceCard clientId={client.id} />
 
@@ -921,6 +960,7 @@ function ClientDetailPage() {
                 </Button>
               </DialogTrigger>
               <NewEntryDialog
+                open={open}
                 clientId={client.id}
                 userId={user?.id ?? null}
                 onClose={() => setOpen(false)}
@@ -1319,11 +1359,13 @@ function ClientDetailPage() {
 }
 
 function NewEntryDialog({
+  open,
   clientId,
   userId,
   onClose,
   onSaved,
 }: {
+  open: boolean;
   clientId: string;
   userId: string | null;
   onClose: () => void;
@@ -1334,6 +1376,15 @@ function NewEntryDialog({
   const [description, setDescription] = useState("");
   const [date, setDate] = useState(todayISO());
   const [submitting, setSubmitting] = useState(false);
+
+  // Sempre abre em branco, mesmo depois de fechar sem salvar.
+  useEffect(() => {
+    if (!open) return;
+    setType("debito");
+    setAmount("");
+    setDescription("");
+    setDate(todayISO());
+  }, [open]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1891,6 +1942,11 @@ function TransferEntryDialog({
   // recarregar a página.
   useEffect(() => {
     if (!open) return;
+    setDestId("");
+    setKind("credito");
+    setAmount("");
+    setDescription("");
+    setDate(todayISO());
     void fetchAll<ClientOption & { active: boolean }>("clients", "id, full_name, active").then(
       (data) =>
         setClients(

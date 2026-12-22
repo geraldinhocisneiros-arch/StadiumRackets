@@ -36,7 +36,6 @@ import { logAction } from "@/lib/audit";
 import { isSaldoAnterior, isEstorno } from "@/lib/category";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/hooks/useAuth";
-import { useConfirm } from "@/hooks/useConfirm";
 import {
   PAYMENT_METHOD_LABELS as METHOD_LABELS,
   CLOSING_METHODS,
@@ -46,34 +45,6 @@ import {
 
 // Mesmas formas e mesma ordem do Caixa (src/lib/payment-methods.ts).
 const METHODS_ORDER = CLOSING_METHODS;
-
-// Contagem cega: quem fecha o caixa digita o que tem na mão (dinheiro + canhotos
-// de cada forma) SEM ver o valor do sistema. A contagem é "registrada" antes de
-// a comparação aparecer e não pode mais ser alterada — nem fechando e reabrindo
-// o diálogo: cada contagem registrada vai para o audit_logs e é restaurada ao
-// reabrir, até o fechamento ser confirmado.
-const COUNT_LOG_ENTITY = "cash_closing_count";
-const MIN_DIFF_NOTE = 15;
-
-// Trava contra erro de digitação na contagem (ex.: 8.922 em vez de 892). Uma
-// forma cuja contagem fica longe demais do sistema — ao menos R$ 300 e ao menos
-// metade do valor do sistema — pede uma conferência antes de registrar. O aviso
-// NÃO mostra o valor do sistema nem se está a mais ou a menos: a contagem
-// continua cega, só pede pra olhar de novo.
-const SUSPECT_DIFF_MIN = 300;
-const SUSPECT_DIFF_RATIO = 0.5;
-function isSuspectCount(counted: number, system: number): boolean {
-  const diff = Math.abs(counted - system);
-  return diff >= SUSPECT_DIFF_MIN && diff >= Math.abs(system) * SUSPECT_DIFF_RATIO;
-}
-
-interface CountLock {
-  lock_id: string;
-  date: string;
-  cash_user: string;
-  counted: Record<string, string>;
-  locked_at: string;
-}
 
 interface PendingRow {
   id: string;
@@ -113,11 +84,12 @@ export function CashClosingDialog({
   onOpenChange: (v: boolean) => void;
   onClosed?: () => void;
 }) {
-  const { isAdmin } = useAuth();
-  const confirm = useConfirm();
-  // Só o admin vê o valor do sistema enquanto conta; para os demais a
-  // conferência é cega.
-  const blind = !isAdmin;
+  // Conferência às cegas: quem não é admin/diretoria (a recepcionista) conta o
+  // dinheiro sem ver o que o sistema espera. A divergência é calculada e
+  // gravada normalmente, mas só aparece para admin/diretoria (/divergencias).
+  const { isAdmin, isDiretoria } = useAuth();
+  const blind = !isAdmin && !isDiretoria;
+
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -127,10 +99,6 @@ export function CashClosingDialog({
   const [categories, setCategories] = useState<CategoryLite[]>([]);
   const [counted, setCounted] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState("");
-  const [countLock, setCountLock] = useState<CountLock | null>(null);
-  const [lockRestored, setLockRestored] = useState(false);
-  const [lockingCount, setLockingCount] = useState(false);
-  const [diffNote, setDiffNote] = useState("");
   const [existingId, setExistingId] = useState<string | null>(null);
   const [users, setUsers] = useState<{ id: string; full_name: string | null }[]>([]);
   const [userFilter, setUserFilter] = useState<string>("all");
@@ -163,9 +131,6 @@ export function CashClosingDialog({
     setStep(1);
     setNotes("");
     setCounted({});
-    setCountLock(null);
-    setLockRestored(false);
-    setDiffNote("");
     setStockRows([]);
     try {
       const now = new Date();
@@ -285,54 +250,11 @@ export function CashClosingDialog({
       });
       setStockRows(rows);
 
-      // Contagem já registrada hoje para este caixa e ainda não fechada?
-      // Restaura travada: fechar e reabrir não dá uma segunda chance de
-      // "acertar" o número depois de ver a diferença.
-      const restored = await fetchOpenCountLock(userFilter);
-      if (restored) {
-        setCountLock(restored);
-        setCounted(restored.counted);
-        setLockRestored(true);
-      }
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Erro ao carregar dados do fechamento.");
     } finally {
       setLoading(false);
     }
-  };
-
-  const fetchOpenCountLock = async (cashUser: string): Promise<CountLock | null> => {
-    const startOfDay = new Date();
-    startOfDay.setHours(0, 0, 0, 0);
-    const { data, error } = await supabase
-      .from("audit_logs")
-      .select("action, details, created_at")
-      .eq("entity", COUNT_LOG_ENTITY)
-      .gte("created_at", startOfDay.toISOString())
-      .order("created_at", { ascending: true });
-    if (error) {
-      console.warn("Falha ao consultar contagens registradas:", error);
-      return null;
-    }
-    const rows = (data ?? []) as Array<{ action: string; details: Record<string, unknown> | null }>;
-    const mine = rows.filter(
-      (r) => r.details?.date === todayISO && r.details?.cash_user === cashUser,
-    );
-    const consumed = new Set(
-      mine.filter((r) => r.action === "update").map((r) => String(r.details?.lock_id)),
-    );
-    const open = mine.find(
-      (r) => r.action === "create" && !consumed.has(String(r.details?.lock_id)),
-    );
-    if (!open?.details) return null;
-    const d = open.details as Record<string, unknown>;
-    return {
-      lock_id: String(d.lock_id),
-      date: String(d.date),
-      cash_user: String(d.cash_user),
-      counted: (d.counted ?? {}) as Record<string, string>,
-      locked_at: String(d.locked_at ?? ""),
-    };
   };
 
   const catNameById = useMemo(() => {
@@ -363,14 +285,10 @@ export function CashClosingDialog({
   const allPendingResolved = pending.every((p) => p.resolution !== "pending");
 
   const stockAllCounted = stockRows.every((r) => r.countedStr.trim() !== "" && !isNaN(parseInt(r.countedStr, 10)));
-  // Na contagem cega quem fecha não sabe se há diferença: a observação é
-  // opcional e a diferença fica registrada para a gerência.
-  const stockNeedsNote =
-    !blind &&
-    stockRows.some((r) => {
-      const c = parseInt(r.countedStr, 10);
-      return !isNaN(c) && c !== r.expected && !r.note.trim();
-    });
+  const stockNeedsNote = stockRows.some((r) => {
+    const c = parseInt(r.countedStr, 10);
+    return !isNaN(c) && c !== r.expected && !r.note.trim();
+  });
 
   const updateStockRow = (item_id: string, patch: Partial<{ countedStr: string; note: string }>) => {
     setStockRows((rows) => rows.map((r) => (r.item_id === item_id ? { ...r, ...patch } : r)));
@@ -408,78 +326,14 @@ export function CashClosingDialog({
   const grandSystem = methodsToShowCash.reduce((s, m) => s + (systemTotals[m] ?? 0), 0);
   const grandCounted = methodsToShowCash.reduce((s, m) => s + (Number(counted[m] || 0) || 0), 0);
   const grandDiff = grandCounted - grandSystem;
-
-  const allCountsFilled = methodsToShowCash.every((m) => {
-    const v = (counted[m] ?? "").trim();
-    return v !== "" && !isNaN(Number(v)) && Number(v) >= 0;
-  });
-  // Diferença por forma (não só no total): sobrar numa forma e faltar em
-  // outra não se anulam.
-  const hasDiff = methodsToShowCash.some(
-    (m) => Math.abs((Number(counted[m] || 0) || 0) - (systemTotals[m] ?? 0)) >= 0.005,
-  );
-  const diffNoteOk = !hasDiff || diffNote.trim().length >= MIN_DIFF_NOTE;
-
-  const handleLockCount = async () => {
-    if (!allCountsFilled) {
-      toast.error("Preencha todas as formas. Se não teve nada, digite 0.");
-      return;
-    }
-    const suspect = methodsToShowCash.filter((m) =>
-      isSuspectCount(Number(counted[m] || 0) || 0, systemTotals[m] ?? 0),
-    );
-    if (suspect.length > 0) {
-      const list = suspect
-        .map((m) => `${METHOD_LABELS[m] ?? m}: ${fmtBRL(Number(counted[m] || 0) || 0)}`)
-        .join(" · ");
-      const typedRight = await confirm({
-        title: "Confira estes valores",
-        description: `${list}. Esse valor está muito fora do esperado — pode ser erro de digitação (um zero ou um dígito a mais ou a menos). Some de novo os comprovantes dessa forma e confira o número digitado.`,
-        confirmText: "Conferi, está certo",
-        cancelText: "Corrigir",
-      });
-      if (!typedRight) return;
-    }
-    const ok = await confirm({
-      title: "Registrar contagem?",
-      description:
-        "Depois de registrar, os valores não podem mais ser alterados. Confira se somou todo o dinheiro e todos os canhotos de cada forma.",
-      confirmText: "Registrar",
-      cancelText: "Recontar",
+  // Às cegas: todas as formas precisam ser preenchidas (pode ser 0) — campo
+  // em branco não pode virar "0" sem querer.
+  const blindIncomplete =
+    blind &&
+    methodsToShowCash.some((m) => {
+      const raw = (counted[m] ?? "").trim();
+      return raw === "" || isNaN(Number(raw)) || Number(raw) < 0;
     });
-    if (!ok) return;
-    setLockingCount(true);
-    try {
-      const normalized: Record<string, string> = {};
-      methodsToShowCash.forEach((m) => {
-        normalized[m] = String(Number(Number(counted[m]).toFixed(2)));
-      });
-      const lock: CountLock = {
-        lock_id: crypto.randomUUID(),
-        date: todayISO,
-        cash_user: userFilter,
-        counted: normalized,
-        locked_at: new Date().toISOString(),
-      };
-      // Não grava o valor do sistema aqui: o audit_logs é legível por toda a
-      // recepção e isso entregaria o número a quem for contar depois.
-      const { error } = await supabase.rpc("log_audit_event", {
-        _entity: COUNT_LOG_ENTITY,
-        _entity_id: null as unknown as string,
-        _action: "create",
-        _details: { ...lock, suspect_confirmed: suspect } as never,
-      });
-      if (error) throw error;
-      setCounted(normalized);
-      setCountLock(lock);
-    } catch (e) {
-      toast.error(
-        e instanceof Error ? e.message : "Não foi possível registrar a contagem. Tente de novo.",
-      );
-    } finally {
-      setLockingCount(false);
-    }
-  };
 
   const handleConfirm = async () => {
     setSaving(true);
@@ -537,29 +391,9 @@ export function CashClosingDialog({
         differences,
         pending_resolved,
         stock_report,
-        notes:
-          [
-            (userPrefix + (notes.trim() || "")).trim(),
-            hasDiff && diffNote.trim() ? `Justificativa da diferença: ${diffNote.trim()}` : "",
-          ]
-            .filter(Boolean)
-            .join("\n") || null,
+        notes: (userPrefix + (notes.trim() || "")).trim() || null,
       });
       if (error) throw error;
-
-      // Fecha a trava: a próxima contagem do dia (fechamento corretivo) começa do zero.
-      if (countLock) {
-        await logAction({
-          entity: COUNT_LOG_ENTITY,
-          action: "update",
-          details: {
-            lock_id: countLock.lock_id,
-            date: countLock.date,
-            cash_user: countLock.cash_user,
-            closed: true,
-          },
-        });
-      }
 
       // Apply physical-count adjustments to stock
       for (const r of stock_report) {
@@ -583,16 +417,7 @@ export function CashClosingDialog({
         entity: "cash_closing",
         entity_id: todayISO,
         action: "create",
-        details: {
-          totals_system,
-          totals_counted,
-          differences,
-          stock_report,
-          blind_count: blind,
-          count_locked_at: countLock?.locked_at ?? null,
-          count_restored_after_reopen: lockRestored,
-          diff_justification: hasDiff ? diffNote.trim() : null,
-        },
+        details: { totals_system, totals_counted, differences, stock_report },
       });
       toast.success("Caixa fechado com sucesso!");
       handlePrint();
@@ -661,6 +486,27 @@ export function CashClosingDialog({
 
     const total = receivedNonZero.reduce((s, p) => s + Number(p.amount), 0);
 
+    // Às cegas: o impresso mostra só o que foi conferido, sem lançamentos,
+    // subtotais ou total do sistema (senão entregaria o valor esperado).
+    const blindBodyHtml = `
+      <table>
+        <thead><tr><th>Forma</th><th class="r">Conferido</th></tr></thead>
+        <tbody>${methodsToShowCash
+          .map(
+            (m) =>
+              `<tr><td>${esc(METHOD_LABELS[m] ?? m)}</td><td class="r">${fmtBRL(Number(counted[m] || 0) || 0)}</td></tr>`,
+          )
+          .join("")}</tbody>
+      </table>`;
+    const bodyHtml = blind
+      ? blindBodyHtml
+      : receivedNonZero.length === 0
+        ? "<p>Nenhum pagamento recebido.</p>"
+        : sectionsHtml;
+    const totalLabel = blind
+      ? `Total conferido: ${fmtBRL(grandCounted)}`
+      : `Total recebido: ${fmtBRL(total)}`;
+
     const html = `<!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8" />
 <title>Fechamento de caixa — ${dateStr}</title>
@@ -679,8 +525,8 @@ export function CashClosingDialog({
 <body>
   <h1>Fechamento de caixa — ${dateStr}</h1>
   <div class="muted">Emitido às ${timeStr} • Usuário: ${esc(userLabel)}</div>
-  ${receivedNonZero.length === 0 ? "<p>Nenhum pagamento recebido.</p>" : sectionsHtml}
-  <div class="total"><strong>Total recebido: ${fmtBRL(total)}</strong></div>
+  ${bodyHtml}
+  <div class="total"><strong>${totalLabel}</strong></div>
   <script>window.onload = () => { window.print(); };</script>
 </body></html>`;
 
@@ -705,7 +551,7 @@ export function CashClosingDialog({
 
         <div className="flex items-center gap-2">
           <Label className="text-sm whitespace-nowrap">Usuário:</Label>
-          <Select value={userFilter} onValueChange={setUserFilter} disabled={!!countLock}>
+          <Select value={userFilter} onValueChange={setUserFilter}>
             <SelectTrigger className="h-8 w-full sm:w-64">
               <SelectValue placeholder="Todos os usuários" />
             </SelectTrigger>
@@ -783,35 +629,10 @@ export function CashClosingDialog({
 
             {step === 2 && (
               <div className="space-y-3">
-                {!countLock ? (
-                  <div className="rounded-md border bg-muted/40 p-3 text-sm">
-                    {blind ? (
-                      <>
-                        Conte o dinheiro da gaveta e some os canhotos de cada forma. Digite o total que{" "}
-                        <strong>você contou</strong> — se não teve nada, digite 0. O valor do sistema só
-                        aparece depois que a contagem for registrada, e aí ela não pode mais ser alterada.
-                      </>
-                    ) : (
-                      <>
-                        Digite o total contado de cada forma e registre a contagem. Depois de registrada, ela
-                        não pode mais ser alterada.
-                      </>
-                    )}
-                  </div>
-                ) : (
-                  <div className="flex items-start gap-2 rounded-md border border-blue-500/40 bg-blue-500/10 p-3 text-sm">
-                    <CheckCircle2 className="h-4 w-4 mt-0.5 text-blue-600" />
-                    <div>
-                      Contagem registrada às{" "}
-                      {countLock.locked_at
-                        ? new Date(countLock.locked_at).toLocaleTimeString("pt-BR", {
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })
-                        : "—"}
-                      {lockRestored ? " (recuperada de uma tentativa anterior)" : ""}. Os valores não podem
-                      mais ser alterados.
-                    </div>
+                {blind && (
+                  <div className="rounded-md border bg-muted/40 p-3 text-sm text-muted-foreground">
+                    Conte o que há em caixa e informe o valor de cada forma de pagamento (use 0,00 se
+                    não houve). O sistema compara com o que foi lançado.
                   </div>
                 )}
                 <div className="max-h-[50vh] overflow-y-auto rounded-md border">
@@ -819,9 +640,9 @@ export function CashClosingDialog({
                     <TableHeader>
                       <TableRow>
                         <TableHead>Forma</TableHead>
-                        {(!blind || countLock) && <TableHead className="text-right">Sistema</TableHead>}
-                        <TableHead className="text-right">Contado</TableHead>
-                        {countLock && <TableHead className="text-right">Diferença</TableHead>}
+                        {!blind && <TableHead className="text-right">Sistema</TableHead>}
+                        <TableHead className="text-right">Conferido</TableHead>
+                        {!blind && <TableHead className="text-right">Diferença</TableHead>}
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -834,28 +655,19 @@ export function CashClosingDialog({
                             <TableCell className="font-medium">
                               {METHOD_LABELS[m] ?? m}
                             </TableCell>
-                            {(!blind || countLock) && (
-                              <TableCell className="text-right">{fmtBRL(sys)}</TableCell>
-                            )}
+                            {!blind && <TableCell className="text-right">{fmtBRL(sys)}</TableCell>}
                             <TableCell className="text-right">
-                              {countLock ? (
-                                <span className="font-medium">{fmtBRL(cnt)}</span>
-                              ) : (
-                                <Input
-                                  inputMode="decimal"
-                                  className="ml-auto h-8 w-28 text-right"
-                                  value={counted[m] ?? ""}
-                                  onChange={(e) =>
-                                    setCounted((c) => ({
-                                      ...c,
-                                      [m]: e.target.value.replace(",", ".").replace(/[^0-9.]/g, ""),
-                                    }))
-                                  }
-                                  placeholder="0,00"
-                                />
-                              )}
+                              <Input
+                                inputMode="decimal"
+                                className="ml-auto h-8 w-28 text-right"
+                                value={counted[m] ?? ""}
+                                onChange={(e) =>
+                                  setCounted((c) => ({ ...c, [m]: e.target.value.replace(",", ".") }))
+                                }
+                                placeholder="0,00"
+                              />
                             </TableCell>
-                            {countLock && (
+                            {!blind && (
                               <TableCell
                                 className={`text-right ${
                                   Math.abs(diff) < 0.005
@@ -870,70 +682,41 @@ export function CashClosingDialog({
                         );
                       })}
                     </TableBody>
-                    {(!blind || countLock) && (
-                      <TableFooter>
-                        <TableRow>
-                          <TableCell className="font-semibold">Total</TableCell>
+                    <TableFooter>
+                      <TableRow>
+                        <TableCell className="font-semibold">Total</TableCell>
+                        {!blind && (
                           <TableCell className="text-right font-semibold">{fmtBRL(grandSystem)}</TableCell>
-                          <TableCell className="text-right font-semibold">{fmtBRL(grandCounted)}</TableCell>
-                          {countLock && (
-                            <TableCell
-                              className={`text-right font-semibold ${
-                                Math.abs(grandDiff) < 0.005 ? "text-green-600" : "text-red-600"
-                              }`}
-                            >
-                              {fmtBRL(grandDiff)}
-                            </TableCell>
-                          )}
-                        </TableRow>
-                      </TableFooter>
-                    )}
+                        )}
+                        <TableCell className="text-right font-semibold">{fmtBRL(grandCounted)}</TableCell>
+                        {!blind && (
+                          <TableCell
+                            className={`text-right font-semibold ${
+                              Math.abs(grandDiff) < 0.005 ? "text-green-600" : "text-red-600"
+                            }`}
+                          >
+                            {fmtBRL(grandDiff)}
+                          </TableCell>
+                        )}
+                      </TableRow>
+                    </TableFooter>
                   </Table>
                 </div>
-
-                {!countLock && (
-                  <div className="flex justify-end">
-                    <Button onClick={handleLockCount} disabled={lockingCount || !allCountsFilled}>
-                      {lockingCount && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-                      Registrar contagem
-                    </Button>
-                  </div>
-                )}
-
-                {countLock && hasDiff && (
-                  <div className="space-y-2 rounded-md border border-red-500/40 bg-red-500/10 p-3 text-sm">
-                    <div className="flex items-start gap-2">
-                      <AlertTriangle className="h-4 w-4 mt-0.5 text-red-600" />
-                      <div>
-                        O contado não bate com o sistema. Explique o que aconteceu (ex.: troco errado,
-                        pagamento lançado na forma errada, canhoto faltando). A diferença fica registrada
-                        no fechamento e será conferida pela gerência.
-                      </div>
+                <div className="space-y-2">
+                  <Label>Observação (opcional)</Label>
+                  <Textarea
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder="Algo a registrar sobre este fechamento?"
+                    rows={2}
+                  />
+                </div>
+                {!blind && Math.abs(grandDiff) >= 0.005 && (
+                  <div className="flex items-start gap-2 rounded-md border border-red-500/40 bg-red-500/10 p-3 text-sm">
+                    <AlertTriangle className="h-4 w-4 mt-0.5 text-red-600" />
+                    <div>
+                      Há diferença entre o sistema e o conferido. Ajuste os valores antes de continuar.
                     </div>
-                    <Textarea
-                      value={diffNote}
-                      onChange={(e) => setDiffNote(e.target.value)}
-                      placeholder="Justificativa da diferença (obrigatória)"
-                      rows={2}
-                      className="bg-background"
-                    />
-                    {!diffNoteOk && (
-                      <div className="text-xs text-red-700">
-                        Escreva pelo menos {MIN_DIFF_NOTE} caracteres.
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {countLock && (
-                  <div className="space-y-2">
-                    <Label>Observação (opcional)</Label>
-                    <Textarea
-                      value={notes}
-                      onChange={(e) => setNotes(e.target.value)}
-                      placeholder="Algo a registrar sobre este fechamento?"
-                      rows={2}
-                    />
                   </div>
                 )}
               </div>
@@ -952,16 +735,12 @@ export function CashClosingDialog({
                       <TableHeader>
                         <TableRow>
                           <TableHead>Item</TableHead>
-                          {!blind && (
-                            <>
-                              <TableHead className="text-right">Inicial</TableHead>
-                              <TableHead className="text-right">+ Reposição</TableHead>
-                              <TableHead className="text-right">- Vendido</TableHead>
-                              <TableHead className="text-right">= Esperado</TableHead>
-                            </>
-                          )}
+                          <TableHead className="text-right">Inicial</TableHead>
+                          <TableHead className="text-right">+ Reposição</TableHead>
+                          <TableHead className="text-right">- Vendido</TableHead>
+                          <TableHead className="text-right">= Esperado</TableHead>
                           <TableHead className="text-right">Contagem física</TableHead>
-                          {!blind && <TableHead className="text-right">Dif.</TableHead>}
+                          <TableHead className="text-right">Dif.</TableHead>
                           <TableHead>Observação</TableHead>
                         </TableRow>
                       </TableHeader>
@@ -973,14 +752,10 @@ export function CashClosingDialog({
                           return (
                             <TableRow key={r.item_id}>
                               <TableCell className="font-medium">{r.name}</TableCell>
-                              {!blind && (
-                                <>
-                                  <TableCell className="text-right">{r.initial}</TableCell>
-                                  <TableCell className="text-right text-green-600">+{r.restocked}</TableCell>
-                                  <TableCell className="text-right text-red-600">-{r.sold}</TableCell>
-                                  <TableCell className="text-right font-semibold">{r.expected}</TableCell>
-                                </>
-                              )}
+                              <TableCell className="text-right">{r.initial}</TableCell>
+                              <TableCell className="text-right text-green-600">+{r.restocked}</TableCell>
+                              <TableCell className="text-right text-red-600">-{r.sold}</TableCell>
+                              <TableCell className="text-right font-semibold">{r.expected}</TableCell>
                               <TableCell className="text-right">
                                 <Input
                                   inputMode="numeric"
@@ -990,17 +765,15 @@ export function CashClosingDialog({
                                   placeholder="0"
                                 />
                               </TableCell>
-                              {!blind && (
-                                <TableCell className={`text-right font-medium ${!hasCount ? "text-muted-foreground" : diff === 0 ? "text-green-600" : "text-red-600"}`}>
-                                  {hasCount ? (diff > 0 ? `+${diff}` : diff) : "—"}
-                                </TableCell>
-                              )}
+                              <TableCell className={`text-right font-medium ${!hasCount ? "text-muted-foreground" : diff === 0 ? "text-green-600" : "text-red-600"}`}>
+                                {hasCount ? (diff > 0 ? `+${diff}` : diff) : "—"}
+                              </TableCell>
                               <TableCell>
                                 <Input
                                   className="h-8"
                                   value={r.note}
                                   onChange={(e) => updateStockRow(r.item_id, { note: e.target.value })}
-                                  placeholder={!blind && hasCount && diff !== 0 ? "Obrigatório se houver diferença" : "Opcional"}
+                                  placeholder={hasCount && diff !== 0 ? "Obrigatório se houver diferença" : "Opcional"}
                                 />
                               </TableCell>
                             </TableRow>
@@ -1027,32 +800,35 @@ export function CashClosingDialog({
 
             {step === 4 && (
               <div className="space-y-3 text-sm">
-                <div className="grid grid-cols-3 gap-3">
+                <div className={blind ? "grid grid-cols-1 gap-3" : "grid grid-cols-3 gap-3"}>
+                  {!blind && (
+                    <div className="rounded-md border p-3">
+                      <div className="text-xs text-muted-foreground">Sistema</div>
+                      <div className="font-semibold">{fmtBRL(grandSystem)}</div>
+                    </div>
+                  )}
                   <div className="rounded-md border p-3">
-                    <div className="text-xs text-muted-foreground">Sistema</div>
-                    <div className="font-semibold">{fmtBRL(grandSystem)}</div>
-                  </div>
-                  <div className="rounded-md border p-3">
-                    <div className="text-xs text-muted-foreground">Contado</div>
+                    <div className="text-xs text-muted-foreground">Conferido</div>
                     <div className="font-semibold">{fmtBRL(grandCounted)}</div>
                   </div>
-                  <div className="rounded-md border p-3">
-                    <div className="text-xs text-muted-foreground">Diferença</div>
-                    <div
-                      className={`font-semibold ${
-                        Math.abs(grandDiff) < 0.005 ? "text-green-600" : "text-red-600"
-                      }`}
-                    >
-                      {fmtBRL(grandDiff)}
+                  {!blind && (
+                    <div className="rounded-md border p-3">
+                      <div className="text-xs text-muted-foreground">Diferença</div>
+                      <div
+                        className={`font-semibold ${
+                          Math.abs(grandDiff) < 0.005 ? "text-green-600" : "text-red-600"
+                        }`}
+                      >
+                        {fmtBRL(grandDiff)}
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </div>
-                {Math.abs(grandDiff) >= 0.005 && (
+                {!blind && Math.abs(grandDiff) >= 0.005 && (
                   <div className="flex items-start gap-2 rounded-md border border-yellow-500/40 bg-yellow-500/10 p-3">
                     <AlertTriangle className="h-4 w-4 mt-0.5 text-yellow-600" />
                     <div>
-                      Há diferença entre o sistema e o que foi contado. Ela será registrada com a justificativa
-                      informada e conferida pela gerência.
+                      Há diferença entre o sistema e o que foi conferido. Confirme se deseja registrar mesmo assim.
                     </div>
                   </div>
                 )}
@@ -1086,15 +862,11 @@ export function CashClosingDialog({
                         return (
                           <li key={r.item_id} className="flex justify-between">
                             <span>
-                              {blind
-                                ? `${r.name}: contado ${counted}`
-                                : `${r.name}: inicial ${r.initial} • +${r.restocked} reposto • -${r.sold} vendido • contado ${counted}`}
+                              {r.name}: inicial {r.initial} • +{r.restocked} reposto • -{r.sold} vendido • contado {counted}
                             </span>
-                            {!blind && (
-                              <span className={diff === 0 ? "text-green-600" : "text-red-600"}>
-                                {diff === 0 ? "ok" : diff > 0 ? `+${diff}` : diff}
-                              </span>
-                            )}
+                            <span className={diff === 0 ? "text-green-600" : "text-red-600"}>
+                              {diff === 0 ? "ok" : diff > 0 ? `+${diff}` : diff}
+                            </span>
                           </li>
                         );
                       })}
@@ -1107,7 +879,7 @@ export function CashClosingDialog({
         )}
 
         <DialogFooter className="gap-2">
-          {step > 1 && !(step === 2 && countLock) && (
+          {step > 1 && (
             <Button
               variant="outline"
               onClick={() => setStep((s) => (s === 4 ? 3 : s === 3 ? 2 : 1))}
@@ -1122,7 +894,7 @@ export function CashClosingDialog({
               disabled={
                 loading ||
                 (step === 1 && !allPendingResolved) ||
-                (step === 2 && (!countLock || !diffNoteOk)) ||
+                (step === 2 && (blind ? blindIncomplete : Math.abs(grandDiff) >= 0.005)) ||
                 (step === 3 && (!stockAllCounted || stockNeedsNote))
               }
             >

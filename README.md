@@ -67,7 +67,34 @@ Em **GitHub → Settings → Secrets and variables → Actions**, cadastre:
 A cada push na `main`, o GitHub Actions roda a checagem de tipos, o build e publica o
 Worker `stadium-rackets`.
 
-### 3. Ajustes pendentes de configuração
+### 3. Pagamento online e reserva pelo portal (Mercado Pago)
+
+O portal do cliente já tem o botão **Pagar com Pix ou cartão**: segura o horário,
+abre o checkout do Mercado Pago e, quando o pagamento é aprovado, confirma a reserva
+sozinho, lança no caixa (Mercado Pago Pix/Cartão online) e pinta a célula de amarelo
+no mapa. O link de pagamento vale 15 minutos.
+
+Use uma conta do Mercado Pago **própria da Stadium** (CNPJ da Stadium), não a do Squash:
+
+1. Entre no Mercado Pago com a conta da Stadium → https://www.mercadopago.com.br/developers/panel/app
+   → **Criar aplicação** (nome "Stadium Rackets", produto **Checkout Pro**, sem plataforma).
+2. Na aplicação → **Credenciais de produção** → copie o **Access Token** (`APP_USR-...`).
+3. Na aplicação → **Webhooks** → **Configurar notificações** → modo **Produção**:
+   - URL: `https://<endereço do sistema>/api/public/webhooks/mercadopago`
+   - Evento: marque só **Pagamentos**
+   - Salve e copie a **Assinatura secreta**.
+4. No GitHub (Settings → Secrets and variables → Actions) cadastre:
+
+| Segredo | Valor |
+| --- | --- |
+| `MERCADOPAGO_ACCESS_TOKEN` | Access Token de produção do passo 2 |
+| `MERCADOPAGO_WEBHOOK_SECRET` | Assinatura secreta do passo 3 |
+
+5. Rode o deploy de novo (Actions → Deploy to Cloudflare → **Run workflow**).
+6. Teste com uma reserva real de valor baixo pelo portal, pagando com Pix, e confira
+   se a reserva ficou confirmada e amarela no mapa.
+
+### 4. Ajustes pendentes de configuração
 
 - `src/lib/open-debt.ts` → `CLUB_PIX_KEY`: chave Pix (CNPJ) da Stadium para as mensagens
   de cobrança (enquanto vazia, as mensagens saem sem a linha do Pix).

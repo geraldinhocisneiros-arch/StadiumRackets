@@ -96,7 +96,7 @@ export async function fetchCourtMapData(date: string): Promise<CourtMapData> {
     supabase
       .from("client_schedules")
       .select(
-        "*, clients!client_id(id, full_name), teachers(id, name)",
+        "*, clients!client_id(id, full_name), teachers(id, name), pickleball_classes(id, name, program)",
       )
       .eq("weekday", weekday)
       .or(`valid_from.is.null,valid_from.lte.${date}`)
@@ -143,7 +143,7 @@ export async function fetchCourtMapData(date: string): Promise<CourtMapData> {
     scheduleIds.length
       ? supabase
           .from("client_schedule_attendance")
-          .select("id, client_schedule_id, attendance_date, status, payment_id, amount")
+          .select("id, client_schedule_id, attendance_date, status, payment_id, amount, substitute_client_id")
           .eq("attendance_date", date)
           .in("client_schedule_id", scheduleIds)
       : Promise.resolve(empty),

@@ -49,7 +49,7 @@ interface Row {
   differences: Record<string, number>;
   pending_resolved: ClosingRecord["pending_resolved"];
   stock_report: ClosingRecord["stock_report"];
-  remotes_report: ClosingRecord["remotes_report"];
+  remotes_report?: ClosingRecord["remotes_report"];
   notes: string | null;
   review_status: ReviewStatus;
   reviewed_by: string | null;
@@ -105,9 +105,9 @@ function FechamentosPage() {
     try {
       const { data, error } = await supabase
         .from("cash_closings")
-        // "*" de propósito: as colunas de conferência (review_*) só existem
-        // depois da migration 20261222120000_cash_closing_review; assim a
-        // página abre igual, com ou sem ela.
+        // "*" de propósito: as colunas de conferência (review_*) e as do
+        // servidor (server_*) vêm juntas, e a página abre igual mesmo se uma
+        // migration ainda não tiver sido aplicada.
         .select("*")
         .order("closed_at", { ascending: false })
         .limit(500);
@@ -120,9 +120,11 @@ function FechamentosPage() {
       if (ids.length) {
         const { data: profs } = await supabase
           .from("profiles")
-          .select("id, full_name")
+          .select("id, full_name, email")
           .in("id", ids);
-        nameMap = Object.fromEntries((profs ?? []).map((p) => [p.id, p.full_name ?? ""]));
+        nameMap = Object.fromEntries(
+          (profs ?? []).map((p) => [p.id, p.full_name?.trim() || p.email || "Usuário sem nome"]),
+        );
       }
       setRows(
         list.map((r) => ({
@@ -133,7 +135,8 @@ function FechamentosPage() {
         })),
       );
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Erro ao carregar fechamentos.");
+      const msg = (e as { message?: string })?.message;
+      toast.error(msg ? `Erro ao carregar fechamentos: ${msg}` : "Erro ao carregar fechamentos.");
     } finally {
       setLoading(false);
     }

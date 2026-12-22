@@ -180,7 +180,7 @@ export const Route = createFileRoute("/api/public/webhooks/mercadopago")({
                 amount: payment.transaction_amount ?? onlinePayment.amount,
                 method,
                 // Locação paga na hora: dinheiro recebido, sem mexer na conta
-                // corrente. Creditar aqui gerava saldo inexistente para
+                // corrente. Adicionar aqui gerava saldo inexistente para
                 // mensalistas (a locação não tem débito correspondente).
                 received: true,
                 to_account: false,

@@ -7,6 +7,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import {
   AlertTriangle,
   Check,
@@ -301,7 +302,9 @@ export function NotificationAckModal({ excludeKinds = [] }: { excludeKinds?: str
                 <div key={n.id} className="rounded-md border p-3 text-sm space-y-1">
                   <div className="font-medium">{n.title ?? "Aviso"}</div>
                   {n.body && (
-                    <div className="whitespace-pre-line text-muted-foreground">{n.body}</div>
+                    <div className="whitespace-pre-line break-words text-muted-foreground">
+                      {n.body}
+                    </div>
                   )}
                 </div>
               ))}
@@ -313,7 +316,17 @@ export function NotificationAckModal({ excludeKinds = [] }: { excludeKinds?: str
             </div>
           )}
           {!isDigest && current?.body && (
-            <div className="whitespace-pre-line text-sm text-muted-foreground">{current.body}</div>
+            <div
+              className={cn(
+                "whitespace-pre-line break-words text-sm",
+                // Tarefa: é a mensagem principal, tem que ler inteira e com destaque.
+                current.kind === "task_assigned" || current.kind === "task_comment_mention"
+                  ? "rounded-md border bg-muted/40 p-3 text-base leading-relaxed text-foreground"
+                  : "text-muted-foreground",
+              )}
+            >
+              {current.body}
+            </div>
           )}
           {isWaitlist && waitlistMeta?.candidates && waitlistMeta.candidates.length > 0 && (
             <div className="space-y-2 max-h-80 overflow-auto">
@@ -435,6 +448,40 @@ export function NotificationAckModal({ excludeKinds = [] }: { excludeKinds?: str
                 </Button>
                 <Button onClick={onLateCancelCharge} disabled={ackingId != null}>
                   <Receipt className="h-4 w-4 mr-1" /> Lançar no caixa
+                </Button>
+              </>
+            ) : current?.kind === "task_comment_mention" && !isDigest ? (
+              <>
+                <Button variant="outline" onClick={onAck} disabled={ackingId != null}>
+                  OK, ciente
+                </Button>
+                <Button
+                  onClick={() => {
+                    onAck();
+                    const taskId = (current.metadata as { task_id?: string } | null)?.task_id;
+                    void navigate({
+                      to: "/tarefas",
+                      search: taskId ? { comentarios: taskId } : {},
+                    });
+                  }}
+                  disabled={ackingId != null}
+                >
+                  Abrir conversa
+                </Button>
+              </>
+            ) : current?.kind === "task_assigned" && !isDigest ? (
+              <>
+                <Button variant="outline" onClick={onAck} disabled={ackingId != null}>
+                  OK, ciente
+                </Button>
+                <Button
+                  onClick={() => {
+                    onAck();
+                    void navigate({ to: "/tarefas" });
+                  }}
+                  disabled={ackingId != null}
+                >
+                  Abrir Gestão
                 </Button>
               </>
             ) : isDigest ? (

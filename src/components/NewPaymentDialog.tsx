@@ -30,6 +30,8 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { toast } from "sonner";
+import { CreditConfirmDialog, type CreditConfirmRequest } from "@/components/CreditConfirmDialog";
+import { isStockCategory, isAvulsoCategoryName, escolinhaAsMensalistaError, normalizeCategoryName } from "@/lib/category";
 import { Loader2, Check, ChevronsUpDown, X, UserPlus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { logAction } from "@/lib/audit";
@@ -56,6 +58,7 @@ interface CategoryRow {
   id: string;
   name: string;
   default_amount: number;
+  stock_item_id?: string | null;
 }
 
 interface FormState {
@@ -105,7 +108,7 @@ const computeFinalAmount = (amount: string, discountPercent: string) => {
 };
 
 
-import { COURTS, courtLabel } from "@/lib/court-map";
+import { COURTS, courtLabel, isRankingCategoryName } from "@/lib/court-map";
 const NONE_VALUE = "__none__";
 
 export interface NewPaymentDialogProps {
@@ -117,6 +120,7 @@ export interface NewPaymentDialogProps {
 
 export function NewPaymentDialog({ open, onOpenChange, defaultPaidAt, onSaved }: NewPaymentDialogProps) {
   const { user } = useAuth();
+  const [creditAsk, setCreditAsk] = useState<CreditConfirmRequest | null>(null);
   const [form, setForm] = useState<FormState>(emptyForm(defaultPaidAt));
   const [submitting, setSubmitting] = useState(false);
   const [clients, setClients] = useState<ClientRow[]>([]);
@@ -136,7 +140,7 @@ export function NewPaymentDialog({ open, onOpenChange, defaultPaidAt, onSaved }:
           "clients",
           "id, full_name, custom_amount, category_id, default_discount_percent, active, client_categories(name, default_amount)",
         ),
-        supabase.from("client_categories").select("id, name, default_amount").eq("active", true).order("name"),
+        supabase.from("client_categories").select("id, name, default_amount, stock_item_id").eq("active", true).order("name"),
         supabase.from("price_table").select("id, categories, weekday, start_time, end_time, price_per_hour, courts, starts_on, ends_on"),
       ]);
       setClients(
@@ -186,11 +190,7 @@ export function NewPaymentDialog({ open, onOpenChange, defaultPaidAt, onSaved }:
       return;
     }
     const selCatName = categories.find((cat) => cat.id === form.categoryId)?.name ?? "";
-    const selCatNorm = selCatName
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .toLowerCase()
-      .trim();
+    const selCatNorm = normalizeCategoryName(selCatName);
     const isMensalistaSelecionada = selCatNorm === "mensalista";
     // Crédito em C/C não recebe desconto — limpa e não aplica.
     const isCreditoCC = form.accountDirection === "credito";
@@ -209,14 +209,10 @@ export function NewPaymentDialog({ open, onOpenChange, defaultPaidAt, onSaved }:
     }
 
     const c = clients.find((cl) => cl.id === form.clientId);
-    let discountToApply: number | null = null;
-    if (c?.default_discount_percent != null) {
-      discountToApply = c.default_discount_percent;
-    } else {
-      discountToApply = 10;
-    }
+    // Stadium: sem desconto padrão de mensalista — só o do cadastro do cliente.
+    const discountToApply = Number(c?.default_discount_percent) || 0;
 
-    if (discountToApply != null) {
+    if (discountToApply > 0) {
       setForm((f) => (f.discountPercent ? f : { ...f, discountPercent: String(discountToApply) }));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -224,11 +220,7 @@ export function NewPaymentDialog({ open, onOpenChange, defaultPaidAt, onSaved }:
 
   const requiresAccountDirection = (categoryId: string) => {
     const cat = categories.find((c) => c.id === categoryId);
-    const norm = (cat?.name ?? "")
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .toLowerCase()
-      .trim();
+    const norm = normalizeCategoryName(cat?.name ?? "");
     return norm === "debito avulso" || norm === "saldo anterior" || norm === "pendencia avulsa" || norm === "estorno" || norm === "credito gympass";
   };
 
@@ -244,23 +236,27 @@ export function NewPaymentDialog({ open, onOpenChange, defaultPaidAt, onSaved }:
       return;
     }
     const catSel = categories.find((c) => c.id === form.categoryId);
-    const catSelNorm = (catSel?.name ?? "")
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .toLowerCase()
-      .trim();
+    const catSelNorm = normalizeCategoryName(catSel?.name ?? "");
+    const escolinhaErr = escolinhaAsMensalistaError(
+      catSel?.name,
+      clients.find((c) => c.id === form.clientId)?.client_categories?.name,
+    );
+    if (escolinhaErr) {
+      toast.error(escolinhaErr, { duration: 12000 });
+      return;
+    }
     if (catSelNorm === "mensalista" && form.accountDirection === "credito" && !form.method) {
       toast.error("Mensalista com Crédito exige uma forma de pagamento.");
       return;
     }
     // Crédito em C/C de mensalista é saldo ADIANTADO (ex.: mensalidade).
     // Locação paga na hora tem quadra/horário e deve ser só "Pagamento
-    // recebido" — creditar geraria saldo que não existe.
+    // recebido" — adicionar na conta corrente geraria saldo que não existe.
     if (catSelNorm === "mensalista" && form.accountDirection === "credito" && (form.court || form.startTime)) {
       toast.error(MENSALISTA_CREDITO_COM_QUADRA_MSG, { duration: 10000 });
       return;
     }
-    if ((catSelNorm === "ranking masculino" || catSelNorm === "ranking feminino") && (!form.court || !form.startTime)) {
+    if ((isRankingCategoryName(catSelNorm)) && (!form.court || !form.startTime)) {
       toast.error("Para Ranking, informe a quadra e o horário de início.");
       return;
     }
@@ -274,7 +270,9 @@ export function NewPaymentDialog({ open, onOpenChange, defaultPaidAt, onSaved }:
       return;
     }
     const isGympassCat = catSelNorm === "credito gympass";
-    if (!isMensDeb && catSelNorm !== "estorno" && !isGympassCat && !form.method) {
+    const isProductDebit =
+      isStockCategory(catSel) && form.accountDirection === "debito" && !form.isPendingPayment;
+    if (!isMensDeb && !isProductDebit && catSelNorm !== "estorno" && !isGympassCat && !form.method) {
       toast.error("Selecione a forma de pagamento.");
       return;
     }
@@ -292,7 +290,7 @@ export function NewPaymentDialog({ open, onOpenChange, defaultPaidAt, onSaved }:
     const discountPct = Math.min(Math.max(Number(form.discountPercent) || 0, 0), 100);
     const baseAmount = Number(form.amount) || 0;
     const mergedNotes = form.notes?.trim() || null;
-    const isStockCat = catSelNorm === "grip" || catSelNorm === "terno de bola";
+    const isStockCat = isStockCategory(categories.find((c) => c.id === form.categoryId));
     const qtyNum = isStockCat ? Math.max(1, parseInt(form.quantity, 10) || 1) : 1;
     // Busca o usuário logado agora (não o do contexto, que pode estar
     // desatualizado num computador compartilhado onde outro recepcionista
@@ -309,8 +307,12 @@ export function NewPaymentDialog({ open, onOpenChange, defaultPaidAt, onSaved }:
       start_time: form.startTime || null,
       end_time: form.endTime || null,
       court: form.court ? Number(form.court) : null,
+      // Débito na conta não é dinheiro recebido (o pagamento entra depois
+      // como crédito, pelo botão "Receber" no Caixa).
       received:
-        catSelNorm === "ranking masculino" || catSelNorm === "ranking feminino"
+        form.accountDirection === "debito"
+          ? false
+          : isRankingCategoryName(catSelNorm)
           ? form.received
           : finalAmount === 0
             ? true
@@ -344,18 +346,16 @@ export function NewPaymentDialog({ open, onOpenChange, defaultPaidAt, onSaved }:
         amount: payload.amount,
         accountDirection: payload.account_direction,
         categoryName: cat?.name ?? null,
+        received: payload.received,
+        paymentIds: data?.id ? [data.id] : undefined,
       });
     }
   };
 
   const cat = categories.find((c) => c.id === form.categoryId);
-  const catNorm = (cat?.name ?? "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .trim();
+  const catNorm = normalizeCategoryName(cat?.name ?? "");
   const isEstorno = catNorm === "estorno";
-  const isStockCat = catNorm === "grip" || catNorm === "terno de bola";
+  const isStockCat = isStockCategory(cat);
   const isAutoCC = catNorm === "credito gympass";
   const autoCCDirection: "credito" | "debito" = "credito";
   const eligible =
@@ -367,7 +367,10 @@ export function NewPaymentDialog({ open, onOpenChange, defaultPaidAt, onSaved }:
       catNorm === "pendencia avulsa" ||
       catNorm === "ranking masculino" ||
       catNorm === "ranking feminino" ||
+      catNorm === "ranking dupla" ||
       isEstorno);
+  // Produto da Lojinha: só "Retirar da conta corrente" (abate da conta do cliente).
+  const productDebitOk = !!form.clientId && isStockCat && !form.isPendingPayment;
   const isCommissionable = catNorm === "mensalista";
   const isMensalistaDebito = catNorm === "mensalista" && form.accountDirection === "debito";
   const isMensalistaCredito = catNorm === "mensalista" && form.accountDirection === "credito";
@@ -379,7 +382,7 @@ export function NewPaymentDialog({ open, onOpenChange, defaultPaidAt, onSaved }:
     "tenis de mesa (mensalista)",
     "terno de bola",
     "credito gympass",
-  ].includes(catNorm) || isMensalistaCredito || isEstorno;
+  ].includes(catNorm) || isStockCat || isMensalistaCredito || isEstorno;
   useEffect(() => {
     if (noTimeCourt && (form.court || form.startTime || form.endTime)) {
       setForm((f) => ({ ...f, court: "", startTime: "", endTime: "" }));
@@ -532,11 +535,7 @@ export function NewPaymentDialog({ open, onOpenChange, defaultPaidAt, onSaved }:
                 onValueChange={(v) => {
                   const newCatId = v;
                   const c = categories.find((x) => x.id === newCatId);
-                  const norm = (c?.name ?? "")
-                    .normalize("NFD")
-                    .replace(/[\u0300-\u036f]/g, "")
-                    .toLowerCase()
-                    .trim();
+                  const norm = normalizeCategoryName(c?.name ?? "");
                   if (norm === "credito gympass" || norm === "estorno") {
                     const dir = "credito";
                     update({
@@ -548,6 +547,9 @@ export function NewPaymentDialog({ open, onOpenChange, defaultPaidAt, onSaved }:
                       startTime: norm === "estorno" ? "" : form.startTime,
                       endTime: norm === "estorno" ? "" : form.endTime,
                     });
+                  } else if (form.accountDirection === "debito" && isStockCategory(cat) && !isStockCategory(c)) {
+                    // Débito de produto não vale para outra categoria: desmarca.
+                    update({ categoryId: newCatId, accountDirection: "" });
                   } else {
                     update({ categoryId: newCatId });
                   }
@@ -587,7 +589,12 @@ export function NewPaymentDialog({ open, onOpenChange, defaultPaidAt, onSaved }:
                     </button>
                     <button
                       type="button"
-                      onClick={() => update({ isPendingPayment: true })}
+                      onClick={() =>
+                        update({
+                          isPendingPayment: true,
+                          ...(form.accountDirection === "debito" ? { accountDirection: "" as const } : {}),
+                        })
+                      }
                       className={`rounded-md border p-2 text-sm text-left transition ${
                         form.isPendingPayment
                           ? "border-primary bg-primary/10 font-medium"
@@ -739,7 +746,7 @@ export function NewPaymentDialog({ open, onOpenChange, defaultPaidAt, onSaved }:
             )}
 
             <div className={`space-y-2 ${noTimeCourt ? "opacity-50" : ""}`}>
-              <Label>Quadra {(catNorm === "ranking masculino" || catNorm === "ranking feminino" || isMensalistaDebito) && <span className="text-destructive">*</span>}</Label>
+              <Label>Quadra {(isRankingCategoryName(catNorm) || isMensalistaDebito) && <span className="text-destructive">*</span>}</Label>
               <div className="flex gap-2">
                 <Select
                   key={form.court === "" ? "empty" : "set"}
@@ -774,7 +781,7 @@ export function NewPaymentDialog({ open, onOpenChange, defaultPaidAt, onSaved }:
 
             <div className="grid grid-cols-2 gap-4">
               <div className={`space-y-2 ${noTimeCourt ? "opacity-50" : ""}`}>
-                <Label>Horário de início {(catNorm === "ranking masculino" || catNorm === "ranking feminino" || isMensalistaDebito) && <span className="text-destructive">*</span>}</Label>
+                <Label>Horário de início {(isRankingCategoryName(catNorm) || isMensalistaDebito) && <span className="text-destructive">*</span>}</Label>
                 <Input
                   type="time"
                   value={form.startTime}
@@ -841,12 +848,16 @@ export function NewPaymentDialog({ open, onOpenChange, defaultPaidAt, onSaved }:
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className={`flex items-center gap-2 rounded-md border p-3 ${isEstorno || isAutoCC ? "opacity-50" : ""}`}>
                   <Checkbox
-                    disabled={isEstorno || isAutoCC}
-                    checked={form.received}
-                    onCheckedChange={(v) => update({ received: v === true })}
+                    disabled={isEstorno || isAutoCC || (form.accountDirection === "debito" && !isAvulsoCategoryName(catNorm))}
+                    checked={form.accountDirection !== "debito" && form.received}
+                    onCheckedChange={(v) =>
+                      update(isAvulsoCategoryName(catNorm) ? { received: v === true, accountDirection: "" } : { received: v === true })
+                    }
                   />
                   <Label className="cursor-pointer font-normal">Pagamento recebido</Label>
                 </div>
+{!isAvulsoCategoryName(catNorm) && (
+<>
                 <div
                   className={`flex items-center gap-2 rounded-md border p-3 ${!eligible ? "opacity-50" : ""}`}
                 >
@@ -856,36 +867,62 @@ export function NewPaymentDialog({ open, onOpenChange, defaultPaidAt, onSaved }:
                     onCheckedChange={(v) => {
                       if (isEstorno) return;
                       const next = v === true ? "credito" : "";
-                      if (next === "credito" && catNorm === "mensalista") {
-                        update({ accountDirection: next, received: true });
-                      } else {
-                        update({ accountDirection: next });
+                      const apply = () => {
+                        if (next === "credito" && catNorm === "mensalista") {
+                          update({ accountDirection: next, received: true });
+                        } else {
+                          update({ accountDirection: next });
+                        }
+                      };
+                      // Marcou crédito: pergunta antes (jogou e pagou na hora não é
+                      // conta corrente — é só Pagamento recebido).
+                      if (next === "credito" && catNorm !== "credito gympass") {
+                        setCreditAsk({
+                          clientIds: form.clientId ? [form.clientId] : [],
+                          amount: Number(String(form.amount).replace(",", ".")) || 0,
+                          onAddToAccount: apply,
+                          onPaidNow: () => update({ accountDirection: "", received: true }),
+                        });
+                        return;
                       }
+                      apply();
                     }}
                   />
-                  <Label className="cursor-pointer font-normal text-center leading-tight">Creditar na<br />C/C</Label>
+                  <Label className="cursor-pointer font-normal text-center leading-tight">Adicionar na<br />conta corrente</Label>
+                  <CreditConfirmDialog request={creditAsk} onClose={() => setCreditAsk(null)} />
                 </div>
                 <div
-                  className={`flex items-center gap-2 rounded-md border p-3 ${!eligible || isAutoCC || isEstorno ? "opacity-50" : ""}`}
+                  className={`flex items-center gap-2 rounded-md border p-3 ${(!eligible && !productDebitOk) || isAutoCC || isEstorno ? "opacity-50" : ""}`}
                 >
                   <Checkbox
-                    disabled={!eligible || isAutoCC || isEstorno}
+                    disabled={(!eligible && !productDebitOk) || isAutoCC || isEstorno}
                     checked={form.accountDirection === "debito"}
-                    onCheckedChange={(v) => update({ accountDirection: v === true ? "debito" : "" })}
+                    onCheckedChange={(v) =>
+                        update(v === true ? { accountDirection: "debito", received: false } : { accountDirection: "" })
+                      }
                   />
-                  <Label className="cursor-pointer font-normal text-center leading-tight">Debitar da<br />C/C</Label>
+                  <Label className="cursor-pointer font-normal text-center leading-tight">Retirar da<br />conta corrente</Label>
                 </div>
+</>
+)}
               </div>
-              {!eligible && (
-                <p className="text-xs text-muted-foreground">
-                  Crédito/Débito em conta corrente disponível apenas para categorias{" "}
-                  <strong>Mensalista</strong>, <strong>Débito avulso</strong>,{" "}
-                  <strong>Saldo anterior</strong> ou <strong>crédito GYMPASS</strong>.
+              {productDebitOk && (
+                <p className={`text-xs ${form.accountDirection === "debito" ? "text-primary" : "text-muted-foreground"}`}>
+                  Cliente quer abater da conta corrente? Marque <strong>Retirar da conta corrente</strong>: o valor
+                  do produto sai do saldo dele (o crédito cobre; sem crédito, vira débito).
                 </p>
               )}
-              {catNorm === "avulso" && form.clientId && !form.received && (
-                <p className="text-xs text-amber-600 dark:text-amber-400">
-                  Será lançado como débito na conta corrente do cliente até a quitação.
+              {!eligible && !productDebitOk && !isAvulsoCategoryName(catNorm) && (
+                <p className="text-xs text-muted-foreground">
+                  Adicionar/Retirar da conta corrente disponível apenas para categorias{" "}
+                  <strong>Mensalista</strong>, <strong>Débito avulso</strong> ou{" "}
+                  <strong>Saldo anterior</strong>.
+                </p>
+              )}
+              {isAvulsoCategoryName(catNorm) && (
+                <p className={`text-xs ${form.clientId && !form.received ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground"}`}>
+                  Aluguel quadra: marque <strong>Pagamento recebido</strong> se o cliente pagou. Sem marcar, fica
+                  pendente e entra como débito do cliente (Inadimplentes) até ser recebido.
                 </p>
               )}
             </div>
